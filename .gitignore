@@ -1,0 +1,45 @@
+# Java
+target/
+*.class
+*.jar
+*.war
+
+# IDE
+.idea/
+.vscode/
+*.iml
+.classpath
+.project
+.settings/
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Logs
+*.log
+logs/
+
+# Environment
+.env
+.env.*
+
+# Maven
+.mvn/timing.properties
+
+# Gradle
+.gradle/
+build/
+
+# Docker local data
+docker-data/
+oracle-data/
+
+# Reports / generated output
+reports/
+exports/
+generated/
+
+# Temporary files
+*.tmp
+*.temp
