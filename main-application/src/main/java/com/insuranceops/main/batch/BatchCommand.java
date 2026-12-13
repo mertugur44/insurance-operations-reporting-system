@@ -34,6 +34,14 @@ public class BatchCommand {
                     YearMonth.parse(options.getRequiredProperty("month")).atDay(1);
             default -> throw new IllegalArgumentException("Unknown batch job: " + name);
         };
+        launch(name, date);
+    }
+
+    public void runMonthlySummary(YearMonth month) {
+        launch(InsuranceBatchJobs.MONTHLY_SUMMARY, month.atDay(1));
+    }
+
+    private void launch(String name, LocalDate date) {
         var parameters = new JobParametersBuilder().addLocalDate(InsuranceBatchJobs.PERIOD, date)
                 .addString("runId", UUID.randomUUID().toString()).toJobParameters();
         try {

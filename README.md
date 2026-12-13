@@ -159,3 +159,20 @@ Run the content tests with an isolated Oracle database.
 ```powershell
 mvn -pl main-application -am "-Dtest=InsuranceReportTest" "-Dsurefire.failIfNoSpecifiedTests=false" "-Doracle.tests=true" test
 ```
+
+## Generate demo data
+
+Use a separate Compose project for demonstrations. From the repository root in PowerShell, with the application built:
+
+```powershell
+$env:ORACLE_PORT = '1523'
+docker compose -p insurance-operations-demo up -d --wait
+java -jar main-application/target/main-application-0.1.0-SNAPSHOT.jar --demo-data --as-of=2026-12-14
+java -jar main-application/target/main-application-0.1.0-SNAPSHOT.jar --serve
+```
+
+The command inserts 300 fictional customers, 300 vehicles, 200 homes, 560 quotes, 500 policies, 1,000 payments, and 140 claims, all in TRY where applicable. The seed uses fictional names and addresses, `example.invalid` email addresses, and a reserved demo policy number prefix. Policy issue dates cover the 12 complete months before the as-of date. Omit `--as-of` to use today's date in Istanbul.
+
+Use the printed date range in the Excel and PDF download URLs. The command runs Spring Batch's monthly summary job for each month in the range. Reruns use the original dataset date and refresh the derived summaries without reinserting customers or policies. The insert transaction is all-or-nothing. If the batch refresh is interrupted, rerun the same command to complete it.
+
+Run `InsuranceDemoDataTest` against an unseeded isolated Oracle database with `-Ddemo.tests=true`. Stop the demo database with `docker compose -p insurance-operations-demo stop` when finished.
