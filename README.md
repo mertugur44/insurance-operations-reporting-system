@@ -25,3 +25,29 @@ java -jar main-application/target/main-application-0.1.0-SNAPSHOT.jar --customer
 ```
 
 It prints `Customer 1001: Deniz Kaya`. Use `--legacy.soap.uri=<url>` to point the client at a different SOAP endpoint.
+
+## Local Oracle database
+
+Start Oracle Database Free from the repository root with Docker running.
+
+```sh
+docker compose up -d --wait
+```
+
+The local database listens on `127.0.0.1:1521` with the service name `FREEPDB1`. The application schema is `insurance`. Compose and Spring Boot share the local defaults for `ORACLE_PORT` and `ORACLE_APP_PASSWORD` (port `1521`, development password `InsuranceLocal1`). Set either variable in the environment of both commands to override it. Compose initializes the password when it creates the database volume.
+
+With the legacy SOAP service running, activate the `oracle` profile to connect and apply the versioned schema migrations before the customer lookup.
+
+```sh
+java -jar main-application/target/main-application-0.1.0-SNAPSHOT.jar --spring.profiles.active=oracle --customer-id=1001
+```
+
+The schema links each quote to one vehicle or home, each policy to its originating quote, and each payment or claim to its policy. Use the [migration directory](main-application/src/main/resources/db/migration) for future schema and PL/SQL changes. The SOAP demo can also run independently of Oracle.
+
+Run the Oracle integration tests while Compose is healthy.
+
+```sh
+mvn -pl main-application -am "-Dtest=OracleSchemaTest" "-Dsurefire.failIfNoSpecifiedTests=false" "-Doracle.tests=true" test
+```
+
+Use `docker compose stop` to stop the database and keep its data.

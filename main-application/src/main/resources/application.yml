@@ -1,0 +1,15 @@
+spring:
+  config:
+    activate:
+      on-profile: "!oracle"
+  autoconfigure:
+    exclude: org.springframework.boot.jdbc.autoconfigure.DataSourceAutoConfiguration
+---
+spring:
+  config:
+    activate:
+      on-profile: oracle
+  datasource:
+    url: jdbc:oracle:thin:@//127.0.0.1:${ORACLE_PORT:1521}/FREEPDB1
+    username: insurance
+    password: ${ORACLE_APP_PASSWORD:InsuranceLocal1}
