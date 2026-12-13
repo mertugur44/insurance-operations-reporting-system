@@ -4,6 +4,7 @@ import java.math.BigDecimal;
 import java.util.Locale;
 
 import com.insuranceops.main.batch.BatchCommand;
+import com.insuranceops.main.demo.DemoDataCommand;
 import org.springframework.boot.DefaultApplicationArguments;
 import org.springframework.boot.WebApplicationType;
 import org.springframework.boot.autoconfigure.SpringBootApplication;
@@ -24,12 +25,17 @@ public class MainApplication {
         }
 
         boolean batch = arguments.containsOption("batch-job");
+        boolean demo = arguments.containsOption("demo-data");
         var application = new SpringApplicationBuilder(MainApplication.class).web(WebApplicationType.NONE);
-        if (batch) {
+        if (batch || demo) {
             application.profiles("oracle");
         }
         try (var context = application.run(args)) {
             var environment = context.getEnvironment();
+            if (demo) {
+                context.getBean(DemoDataCommand.class).run(environment);
+                return;
+            }
             if (batch) {
                 context.getBean(BatchCommand.class).run(environment);
                 return;
