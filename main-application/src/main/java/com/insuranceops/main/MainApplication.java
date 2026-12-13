@@ -3,6 +3,7 @@ package com.insuranceops.main;
 import java.math.BigDecimal;
 import java.util.Locale;
 
+import org.springframework.boot.DefaultApplicationArguments;
 import org.springframework.boot.WebApplicationType;
 import org.springframework.boot.autoconfigure.SpringBootApplication;
 import org.springframework.boot.builder.SpringApplicationBuilder;
@@ -11,6 +12,15 @@ import org.springframework.context.ConfigurableApplicationContext;
 @SpringBootApplication
 public class MainApplication {
     public static void main(String[] args) {
+        if (new DefaultApplicationArguments(args).containsOption("serve")) {
+            new SpringApplicationBuilder(MainApplication.class)
+                    .web(WebApplicationType.SERVLET)
+                    .profiles("oracle")
+                    .properties("server.address=127.0.0.1")
+                    .run(args);
+            return;
+        }
+
         try (var context = new SpringApplicationBuilder(MainApplication.class)
                 .web(WebApplicationType.NONE)
                 .run(args)) {
