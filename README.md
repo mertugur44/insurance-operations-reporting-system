@@ -103,10 +103,38 @@ The API listens on `http://127.0.0.1:8080/api` and uses the `oracle` profile. Se
 
 Read a record with `GET /api/{resource}/{id}`. Creation returns HTTP 201 and a `Location` header. Use dates in `YYYY-MM-DD` format and a three-letter currency code such as `TRY`.
 
-Quotes start as `OFFERED` and store the rating inputs with the premium returned by Oracle. Accepting a quote creates an `ACTIVE` policy in the same transaction. Claims must have an incident date on or after the coverage start and before the coverage end. Scheduled payments may total up to the policy premium. Payments move from `PENDING` to `PAID`, and claims move from `OPEN` to a single decision. Policies can move to `CANCELLED`, which blocks new claims, new payments, and marking pending payments paid. Open claims already on file can still be decided.
+Quotes start as `OFFERED` and store the rating inputs with the premium returned by Oracle. Accepting a quote creates an `ACTIVE` policy in the same transaction. Claims must have an incident date on or after the coverage start and before the coverage end. Scheduled payments may total up to the policy premium. Payments can be marked `PAID` from `PENDING` or `OVERDUE`. Policies can move to `CANCELLED`, which blocks new claims, new payments, and paying existing installments. An `EXPIRED` policy still accepts payment of existing installments and claims for covered incidents. Open claims can be decided once.
 
 Run the workflow tests with Oracle up.
 
 ```sh
 mvn -pl main-application -am "-Dtest=InsuranceWorkflowTest" "-Dsurefire.failIfNoSpecifiedTests=false" "-Doracle.tests=true" test
+```
+
+## Insurance batch jobs
+
+With Oracle running, use the built main application to launch one job at a time.
+
+```sh
+java -jar main-application/target/main-application-0.1.0-SNAPSHOT.jar --batch-job=policy-expiration --as-of=2026-12-14
+java -jar main-application/target/main-application-0.1.0-SNAPSHOT.jar --batch-job=overdue-payments --as-of=2026-12-14
+java -jar main-application/target/main-application-0.1.0-SNAPSHOT.jar --batch-job=monthly-summary --month=2026-11
+```
+
+| Job | Oracle result |
+| --- | --- |
+| Policy expiration | Marks active policies `EXPIRED` when their coverage end date is on or before the supplied date. Records active policies ending in the following 30 days in `POLICY_EXPIRATION_CANDIDATE`, once per policy and end date. |
+| Overdue payments | Marks unpaid pending payments `OVERDUE` when due before the supplied date. Cancelled policies are skipped. |
+| Monthly summary | Rebuilds the selected month in `MONTHLY_INSURANCE_SUMMARY` by product and currency. Measures issued policies and their premiums, scheduled and received payments, and reported claims. |
+
+Expiration candidate rows are detection history. For a current list, join to `POLICY` and filter to `ACTIVE` policies whose current coverage end date matches the recorded date and falls in the requested window. Monthly totals follow policy issue time, payment due date or receipt time, and claim report date. Timestamp boundaries use UTC. Each invocation records a Spring Batch execution in Oracle. Reruns leave already-applied status transitions alone and replace the selected month's summary.
+
+Run the batch integration tests on a separate Oracle instance because the aging jobs update existing records. In PowerShell, run the following from the repository root.
+
+```powershell
+$env:ORACLE_PORT = '1522'
+docker compose -p insurance-operations-phase5-tests up -d --wait
+mvn -pl main-application -am "-Dtest=InsuranceBatchTest" "-Dsurefire.failIfNoSpecifiedTests=false" "-Dbatch.tests=true" test
+docker compose -p insurance-operations-phase5-tests stop
+Remove-Item Env:ORACLE_PORT
 ```

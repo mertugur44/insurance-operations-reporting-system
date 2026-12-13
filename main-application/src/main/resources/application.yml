@@ -1,4 +1,11 @@
 spring:
+  batch:
+    job:
+      enabled: false
+    jdbc:
+      initialize-schema: never
+---
+spring:
   config:
     activate:
       on-profile: "!oracle"
