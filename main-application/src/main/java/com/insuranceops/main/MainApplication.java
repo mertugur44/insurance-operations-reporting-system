@@ -1,10 +1,12 @@
 package com.insuranceops.main;
 
+import java.math.BigDecimal;
 import java.util.Locale;
 
 import org.springframework.boot.WebApplicationType;
 import org.springframework.boot.autoconfigure.SpringBootApplication;
 import org.springframework.boot.builder.SpringApplicationBuilder;
+import org.springframework.context.ConfigurableApplicationContext;
 
 @SpringBootApplication
 public class MainApplication {
@@ -12,9 +14,35 @@ public class MainApplication {
         try (var context = new SpringApplicationBuilder(MainApplication.class)
                 .web(WebApplicationType.NONE)
                 .run(args)) {
-            long customerId = context.getEnvironment().getRequiredProperty("customer-id", Long.class);
+            var environment = context.getEnvironment();
+            String premiumProduct = environment.getProperty("premium");
+            if (premiumProduct != null) {
+                printPremium(context, premiumProduct);
+                return;
+            }
+
+            long customerId = environment.getRequiredProperty("customer-id", Long.class);
             var customer = context.getBean(CustomerSoapClient.class).getCustomer(customerId);
             System.out.printf(Locale.ROOT, "Customer %d: %s%n", customer.id(), customer.fullName());
         }
+    }
+
+    private static void printPremium(ConfigurableApplicationContext context, String product) {
+        var environment = context.getEnvironment();
+        if (!environment.matchesProfiles("oracle")) {
+            throw new IllegalArgumentException("Premium calculation requires the oracle profile");
+        }
+
+        var calculator = context.getBean(PremiumCalculator.class);
+        var insuredValue = environment.getRequiredProperty("insured-value", BigDecimal.class);
+        int ageYears = environment.getRequiredProperty("age-years", Integer.class);
+        BigDecimal premium = switch (product) {
+            case "vehicle" -> calculator.calculateVehicle(insuredValue, ageYears,
+                    environment.getRequiredProperty("previous-claims", Integer.class));
+            case "home" -> calculator.calculateHome(insuredValue, ageYears,
+                    environment.getRequiredProperty("location-risk"));
+            default -> throw new IllegalArgumentException("Premium product must be vehicle or home");
+        };
+        System.out.printf(Locale.ROOT, "Premium: %.2f%n", premium);
     }
 }
