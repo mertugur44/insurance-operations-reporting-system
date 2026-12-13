@@ -138,3 +138,24 @@ mvn -pl main-application -am "-Dtest=InsuranceBatchTest" "-Dsurefire.failIfNoSpe
 docker compose -p insurance-operations-phase5-tests stop
 Remove-Item Env:ORACLE_PORT
 ```
+
+## Excel and PDF reports
+
+Run Oracle and start the main application with `--serve`. Download an operations report with inclusive `from` and `to` dates in `YYYY-MM-DD` format. Omit `product` to include both products, or use `VEHICLE` or `HOME`.
+
+```powershell
+curl.exe --fail "http://127.0.0.1:8080/api/reports/operations.xlsx?from=2026-11-01&to=2026-11-30" --output operations.xlsx
+curl.exe --fail "http://127.0.0.1:8080/api/reports/operations.pdf?from=2026-11-01&to=2026-11-30&product=VEHICLE" --output operations.pdf
+```
+
+- Policies use the issue date in UTC and include their quoted premiums. Claims use the report date.
+- A payment is included if its due date or its receipt date in UTC falls in the range. Due and received totals use their respective dates, and all totals are grouped by currency.
+- The monthly section reads Spring Batch summaries for complete months in the range. Run `monthly-summary` for those months to create or refresh the snapshots.
+- A range with no data returns a valid download. Invalid filters return HTTP 400. Narrow the range or filter by product if a section exceeds 10,000 rows.
+- Excel uses native date and number cells. Dates before 1900 and values beyond Excel's 15-digit numeric precision are shown as text to preserve their value.
+
+Run the content tests with an isolated Oracle database.
+
+```powershell
+mvn -pl main-application -am "-Dtest=InsuranceReportTest" "-Dsurefire.failIfNoSpecifiedTests=false" "-Doracle.tests=true" test
+```
