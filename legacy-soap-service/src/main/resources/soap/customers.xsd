@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema"
+           xmlns:tns="urn:insuranceops:legacy:customers:v1"
+           targetNamespace="urn:insuranceops:legacy:customers:v1"
+           elementFormDefault="qualified">
+    <xs:simpleType name="CustomerId">
+        <xs:restriction base="xs:long">
+            <xs:minInclusive value="1"/>
+        </xs:restriction>
+    </xs:simpleType>
+
+    <xs:simpleType name="FullName">
+        <xs:restriction base="xs:token">
+            <xs:minLength value="1"/>
+        </xs:restriction>
+    </xs:simpleType>
+
+    <xs:element name="GetCustomerRequest">
+        <xs:complexType>
+            <xs:sequence>
+                <xs:element name="customerId" type="tns:CustomerId"/>
+            </xs:sequence>
+        </xs:complexType>
+    </xs:element>
+
+    <xs:element name="GetCustomerResponse">
+        <xs:complexType>
+            <xs:sequence>
+                <xs:element name="customerId" type="tns:CustomerId"/>
+                <xs:element name="fullName" type="tns:FullName"/>
+            </xs:sequence>
+        </xs:complexType>
+    </xs:element>
+</xs:schema>
