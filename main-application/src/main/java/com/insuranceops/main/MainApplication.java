@@ -3,6 +3,7 @@ package com.insuranceops.main;
 import java.math.BigDecimal;
 import java.util.Locale;
 
+import com.insuranceops.main.batch.BatchCommand;
 import org.springframework.boot.DefaultApplicationArguments;
 import org.springframework.boot.WebApplicationType;
 import org.springframework.boot.autoconfigure.SpringBootApplication;
@@ -12,7 +13,8 @@ import org.springframework.context.ConfigurableApplicationContext;
 @SpringBootApplication
 public class MainApplication {
     public static void main(String[] args) {
-        if (new DefaultApplicationArguments(args).containsOption("serve")) {
+        var arguments = new DefaultApplicationArguments(args);
+        if (arguments.containsOption("serve")) {
             new SpringApplicationBuilder(MainApplication.class)
                     .web(WebApplicationType.SERVLET)
                     .profiles("oracle")
@@ -21,10 +23,17 @@ public class MainApplication {
             return;
         }
 
-        try (var context = new SpringApplicationBuilder(MainApplication.class)
-                .web(WebApplicationType.NONE)
-                .run(args)) {
+        boolean batch = arguments.containsOption("batch-job");
+        var application = new SpringApplicationBuilder(MainApplication.class).web(WebApplicationType.NONE);
+        if (batch) {
+            application.profiles("oracle");
+        }
+        try (var context = application.run(args)) {
             var environment = context.getEnvironment();
+            if (batch) {
+                context.getBean(BatchCommand.class).run(environment);
+                return;
+            }
             String premiumProduct = environment.getProperty("premium");
             if (premiumProduct != null) {
                 printPremium(context, premiumProduct);

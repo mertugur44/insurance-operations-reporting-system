@@ -179,6 +179,25 @@ class InsuranceWorkflowTest {
     }
 
     @Test
+    void expiredPolicyAllowsExistingOverduePaymentsAndCoveredClaims() throws Exception {
+        long customer = create("/api/customers", "{\"fullName\":\"Expired Policy Test Customer\"}");
+        long quote = createQuote(customer, "vehicle");
+        long policy = create("/api/quotes/" + quote + "/accept", COVERAGE);
+        long payment = create("/api/policies/" + policy + "/payments", """
+                {"amount":500.00,"dueOn":"2025-01-15"}
+                """);
+        jdbc.update("UPDATE policy SET status = 'EXPIRED' WHERE id = ?", policy);
+        jdbc.update("UPDATE payment SET status = 'OVERDUE' WHERE id = ?", payment);
+        mvc.perform(get("/api/policies/{id}", policy)).andExpect(jsonPath("$.status").value("EXPIRED"));
+        mvc.perform(get("/api/payments/{id}", payment)).andExpect(jsonPath("$.status").value("OVERDUE"));
+        mvc.perform(post("/api/payments/{id}/pay", payment)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("PAID"));
+        create("/api/policies/" + policy + "/claims", """
+                {"incidentOn":"2025-12-31","reportedOn":"2026-01-02","claimedAmount":50.00}
+                """);
+    }
+
+    @Test
     void importsAndReusesTheValidatedSoapCustomer() throws Exception {
         String first = mvc.perform(post("/api/customers/import/1001"))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.fullName").value("Deniz Kaya"))

@@ -45,11 +45,11 @@ public final class InsuranceRecords {
     }
 
     public enum PolicyStatus {
-        ACTIVE, CANCELLED
+        ACTIVE, CANCELLED, EXPIRED
     }
 
     public enum PaymentStatus {
-        PENDING, PAID
+        PENDING, OVERDUE, PAID
     }
 
     public enum ClaimStatus {

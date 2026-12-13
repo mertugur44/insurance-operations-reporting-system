@@ -161,9 +161,9 @@ class InsuranceService {
 
     @Transactional
     Payment payPayment(long paymentId) {
-        lockActivePolicy(payment(paymentId).policyId());
-        if (!repository.payPendingPayment(paymentId)) {
-            throw new OperationException(CONFLICT, "Only pending payments can be marked paid");
+        lockNonCancelledPolicy(payment(paymentId).policyId());
+        if (!repository.payUnpaidPayment(paymentId)) {
+            throw new OperationException(CONFLICT, "Only unpaid payments can be marked paid");
         }
         return payment(paymentId);
     }
@@ -180,7 +180,7 @@ class InsuranceService {
             throw new OperationException(INVALID_INPUT, "Claim report date must be on or after the incident date");
         }
 
-        var policy = lockActivePolicy(policyId);
+        var policy = lockNonCancelledPolicy(policyId);
         if (!policy.covers(request.incidentOn())) {
             throw new OperationException(CONFLICT, "The incident date is outside the policy coverage period");
         }
@@ -203,6 +203,14 @@ class InsuranceService {
         var policy = required(repository.lockPolicy(id), "Policy", id);
         if (policy.status() != PolicyStatus.ACTIVE) {
             throw new OperationException(CONFLICT, "This operation requires an active policy");
+        }
+        return policy;
+    }
+
+    private Policy lockNonCancelledPolicy(long id) {
+        var policy = required(repository.lockPolicy(id), "Policy", id);
+        if (policy.status() == PolicyStatus.CANCELLED) {
+            throw new OperationException(CONFLICT, "This operation is unavailable on a cancelled policy");
         }
         return policy;
     }

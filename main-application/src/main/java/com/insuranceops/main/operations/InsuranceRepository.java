@@ -126,9 +126,10 @@ class InsuranceRepository {
                 .param("policyId", policyId).param("amount", amount).param("dueOn", dueOn));
     }
 
-    boolean payPendingPayment(long id) {
+    boolean payUnpaidPayment(long id) {
         return jdbc.sql("""
-                UPDATE payment SET status = 'PAID', paid_at = SYSTIMESTAMP WHERE id = :id AND status = 'PENDING'
+                UPDATE payment SET status = 'PAID', paid_at = SYSTIMESTAMP
+                WHERE id = :id AND status IN ('PENDING', 'OVERDUE')
                 """).param("id", id).update() == 1;
     }
 
