@@ -75,3 +75,38 @@ Run the focused integration tests with Oracle up.
 ```sh
 mvn -pl main-application -am "-Dtest=PremiumCalculatorTest" "-Dsurefire.failIfNoSpecifiedTests=false" "-Doracle.tests=true" test
 ```
+
+## Insurance operations API
+
+With Oracle running, start the built main application in server mode.
+
+```sh
+java -jar main-application/target/main-application-0.1.0-SNAPSHOT.jar --serve
+```
+
+The API listens on `http://127.0.0.1:8080/api` and uses the `oracle` profile. Send JSON bodies and use the returned IDs in subsequent requests.
+
+| POST path under `/api` | JSON fields |
+| --- | --- |
+| `/customers` | `fullName`, optional `email` |
+| `/customers/import/{legacyId}` | No body. Start the legacy SOAP service and use `1001` to import the demo customer. Returns HTTP 200 with the customer on both first and repeated imports. |
+| `/customers/{id}/vehicles` | `vin`, `make`, `model` |
+| `/customers/{id}/homes` | `addressLine`, `city`, optional `postalCode` |
+| `/vehicles/{id}/quotes` | `insuredValue`, `ageYears`, `previousClaims`, `currencyCode` |
+| `/homes/{id}/quotes` | `insuredValue`, `ageYears`, `locationRisk` (`LOW`, `MEDIUM`, or `HIGH`), `currencyCode` |
+| `/quotes/{id}/accept` | `coverageStartOn`, `coverageEndOn`. Returns the issued policy. |
+| `/policies/{id}/cancel` | No body |
+| `/policies/{id}/payments` | `amount`, `dueOn` |
+| `/payments/{id}/pay` | No body |
+| `/policies/{id}/claims` | `incidentOn`, `reportedOn`, `claimedAmount` |
+| `/claims/{id}/decision` | `status` (`APPROVED` or `REJECTED`) |
+
+Read a record with `GET /api/{resource}/{id}`. Creation returns HTTP 201 and a `Location` header. Use dates in `YYYY-MM-DD` format and a three-letter currency code such as `TRY`.
+
+Quotes start as `OFFERED` and store the rating inputs with the premium returned by Oracle. Accepting a quote creates an `ACTIVE` policy in the same transaction. Claims must have an incident date on or after the coverage start and before the coverage end. Scheduled payments may total up to the policy premium. Payments move from `PENDING` to `PAID`, and claims move from `OPEN` to a single decision. Policies can move to `CANCELLED`, which blocks new claims, new payments, and marking pending payments paid. Open claims already on file can still be decided.
+
+Run the workflow tests with Oracle up.
+
+```sh
+mvn -pl main-application -am "-Dtest=InsuranceWorkflowTest" "-Dsurefire.failIfNoSpecifiedTests=false" "-Doracle.tests=true" test
+```
