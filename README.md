@@ -51,3 +51,27 @@ mvn -pl main-application -am "-Dtest=OracleSchemaTest" "-Dsurefire.failIfNoSpeci
 ```
 
 Use `docker compose stop` to stop the database and keep its data.
+
+## Calculate a premium
+
+With Oracle running and the application built, use the `oracle` profile and supply the rating inputs.
+
+```sh
+java -jar main-application/target/main-application-0.1.0-SNAPSHOT.jar --spring.profiles.active=oracle --premium=vehicle --insured-value=250000 --age-years=10 --previous-claims=2
+java -jar main-application/target/main-application-0.1.0-SNAPSHOT.jar --spring.profiles.active=oracle --premium=home --insured-value=1000000 --age-years=30 --location-risk=HIGH
+```
+
+These examples return annual premiums of `8437.50` and `5425.00` in the same currency as the insured value. Oracle applies these simplified rates.
+
+| Product | Base rate | Surcharges on the base premium |
+| --- | --- | --- |
+| Vehicle | 2.5% of insured value | 15% at 10 years or older, plus 10% per previous claim up to five claims |
+| Home | 0.35% of insured value | 20% at 30 years or older, plus 0%, 15%, or 35% for `LOW`, `MEDIUM`, or `HIGH` location risk |
+
+Use an insured value from `0.01` through `9999999999.99` and nonnegative whole numbers for age and claim count. Oracle rounds the premium to two decimal places, with a minimum of `0.01`.
+
+Run the focused integration tests with Oracle up.
+
+```sh
+mvn -pl main-application -am "-Dtest=PremiumCalculatorTest" "-Dsurefire.failIfNoSpecifiedTests=false" "-Doracle.tests=true" test
+```
