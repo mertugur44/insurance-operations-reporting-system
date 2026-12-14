@@ -6,6 +6,9 @@ import java.time.LocalDate;
 import java.time.OffsetDateTime;
 import java.util.List;
 
+import com.insuranceops.main.operations.OperationReference;
+import com.insuranceops.main.operations.PolicyDisplayNumber;
+
 import org.springframework.context.annotation.Profile;
 import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.simple.JdbcClient;
@@ -19,12 +22,16 @@ class ReportRepository {
     private static final String FETCH_LIMIT = " FETCH FIRST " + (SECTION_LIMIT + 1) + " ROWS ONLY";
     private static final String POLICIES = """
             WITH policy_info AS (
-                SELECT p.id, p.policy_number, p.status, p.issued_at, p.coverage_start_on, p.coverage_end_on,
+                SELECT p.id, %s AS policy_number, c.full_name AS customer_name,
+                       p.status, p.issued_at, p.coverage_start_on, p.coverage_end_on,
                        q.premium_amount, q.currency_code,
                        CASE WHEN q.vehicle_id IS NOT NULL THEN 'VEHICLE' ELSE 'HOME' END AS product_type
                 FROM policy p JOIN quote q ON q.id = p.quote_id
+                LEFT JOIN vehicle v ON v.id = q.vehicle_id
+                LEFT JOIN home h ON h.id = q.home_id
+                JOIN customer c ON c.id = COALESCE(v.customer_id, h.customer_id)
             )
-            """;
+            """.formatted(PolicyDisplayNumber.SQL);
 
     private final JdbcClient jdbc;
 
@@ -34,7 +41,7 @@ class ReportRepository {
 
     List<Policy> policies(ReportFilter filter) {
         return find(POLICIES + """
-                SELECT p.policy_number, p.product_type, p.status, p.issued_at, p.coverage_start_on, p.coverage_end_on,
+                SELECT p.policy_number, p.customer_name, p.product_type, p.status, p.issued_at, p.coverage_start_on, p.coverage_end_on,
                        p.currency_code, p.premium_amount
                 FROM policy_info p
                 WHERE p.issued_at >= FROM_TZ(CAST(:fromDate AS TIMESTAMP), 'UTC')
@@ -46,7 +53,7 @@ class ReportRepository {
 
     List<Payment> payments(ReportFilter filter) {
         return find(POLICIES + """
-                SELECT pay.id, p.policy_number, p.product_type, pay.status, pay.due_on, pay.paid_at,
+                SELECT %s AS reference_number, p.policy_number, p.customer_name, p.product_type, pay.status, pay.due_on, pay.paid_at,
                        p.currency_code, pay.amount
                 FROM payment pay JOIN policy_info p ON p.id = pay.policy_id
                 WHERE ((pay.due_on >= :fromDate AND pay.due_on < :untilDate)
@@ -54,18 +61,19 @@ class ReportRepository {
                        AND pay.paid_at < FROM_TZ(CAST(:untilDate AS TIMESTAMP), 'UTC')))
                   AND (:product IS NULL OR p.product_type = :product)
                 ORDER BY pay.due_on, pay.id
-                """, filter.from(), filter.until(), filter.product(), Payment.class);
+                """.formatted(OperationReference.PAYMENT), filter.from(), filter.until(), filter.product(), Payment.class);
     }
 
     List<Claim> claims(ReportFilter filter) {
         return find(POLICIES + """
-                SELECT c.id, p.policy_number, p.product_type, c.status, c.incident_on, c.reported_on,
-                       p.currency_code, c.claimed_amount
-                FROM claim c JOIN policy_info p ON p.id = c.policy_id
-                WHERE c.reported_on >= :fromDate AND c.reported_on < :untilDate
+                SELECT %s AS reference_number, p.policy_number, p.customer_name,
+                       p.product_type, cl.status, cl.incident_on, cl.reported_on,
+                       p.currency_code, cl.claimed_amount
+                FROM claim cl JOIN policy_info p ON p.id = cl.policy_id
+                WHERE cl.reported_on >= :fromDate AND cl.reported_on < :untilDate
                   AND (:product IS NULL OR p.product_type = :product)
-                ORDER BY c.reported_on, c.id
-                """, filter.from(), filter.until(), filter.product(), Claim.class);
+                ORDER BY cl.reported_on, cl.id
+                """.formatted(OperationReference.CLAIM), filter.from(), filter.until(), filter.product(), Claim.class);
     }
 
     List<MonthlySummary> months(ReportFilter filter) {
@@ -97,15 +105,15 @@ class ReportRepository {
         return rows;
     }
 
-    record Policy(String policyNumber, String productType, String status, OffsetDateTime issuedAt,
+    record Policy(String policyNumber, String customerName, String productType, String status, OffsetDateTime issuedAt,
                   LocalDate coverageStartOn, LocalDate coverageEndOn, String currencyCode, BigDecimal premiumAmount) {
     }
 
-    record Payment(long id, String policyNumber, String productType, String status, LocalDate dueOn,
+    record Payment(String referenceNumber, String policyNumber, String customerName, String productType, String status, LocalDate dueOn,
                    OffsetDateTime paidAt, String currencyCode, BigDecimal amount) {
     }
 
-    record Claim(long id, String policyNumber, String productType, String status, LocalDate incidentOn,
+    record Claim(String referenceNumber, String policyNumber, String customerName, String productType, String status, LocalDate incidentOn,
                  LocalDate reportedOn, String currencyCode, BigDecimal claimedAmount) {
     }
 

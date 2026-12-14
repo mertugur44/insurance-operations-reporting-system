@@ -18,6 +18,7 @@ import org.junit.jupiter.api.condition.EnabledIfSystemProperty;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.http.ContentDisposition;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.jdbc.support.GeneratedKeyHolder;
 import org.springframework.test.context.ActiveProfiles;
@@ -73,30 +74,37 @@ class InsuranceReportTest {
     void downloadsNativeExcelWithTypedRowsFiltersAndSeparateTotals() throws Exception {
         var response = mvc.perform(get("/api/reports/operations.xlsx").param("from", APRIL).param("to", APRIL_END))
                 .andExpect(status().isOk()).andExpect(content().contentType(XLSX))
-                .andExpect(header().string("Content-Disposition",
-                        "attachment; filename=\"insurance-operations-2025-04-01-to-2025-04-30.xlsx\""))
                 .andReturn().getResponse();
+        assertThat(ContentDisposition.parse(response.getHeader("Content-Disposition")).getFilename())
+                .isEqualTo("MU-Sigorta-ayrıntılı-2025-04-01_2025-04-30.xlsx");
         try (var workbook = new XSSFWorkbook(new ByteArrayInputStream(response.getContentAsByteArray()))) {
-            assertThat(workbook.getSheet("Report info").getRow(1).getCell(1).getLocalDateTimeCellValue().toLocalDate())
+            assertThat(workbook.getSheet("Rapor bilgileri").getRow(1).getCell(1).getLocalDateTimeCellValue().toLocalDate())
                     .isEqualTo(LocalDate.parse(APRIL));
-            var policies = workbook.getSheet("Policies");
+            var policies = workbook.getSheet("Poliçeler");
+            assertThat(policies.getRow(0).getCell(0).getStringCellValue()).isEqualTo("Poliçe numarası");
             assertThat(policies.getLastRowNum()).isEqualTo(2);
-            assertThat(policies.getCTWorksheet().getAutoFilter().getRef()).isEqualTo("A1:H3");
+            assertThat(policies.getCTWorksheet().getAutoFilter().getRef()).isEqualTo("A1:I3");
             assertThat(policies.getPaneInformation().isFreezePane()).isTrue();
             var home = policies.getRow(2);
             assertThat(home.getCell(0).getStringCellValue()).isEqualTo("REPORT-HOME");
+            assertThat(home.getCell(1).getStringCellValue()).isEqualTo("Konut");
+            assertThat(home.getCell(2).getStringCellValue()).isEqualTo("Aktif");
             var issued = home.getCell(3);
             assertThat(issued.getCellType()).isEqualTo(CellType.NUMERIC);
             assertThat(DateUtil.isCellDateFormatted(issued)).isTrue();
             assertThat(issued.getLocalDateTimeCellValue().toLocalDate()).isEqualTo(LocalDate.parse(APRIL_END));
             assertThat(home.getCell(7).getNumericCellValue()).isEqualTo(650);
-            assertThat(workbook.getSheet("Payments").getLastRowNum()).isEqualTo(4);
-            assertThat(workbook.getSheet("Claims").getLastRowNum()).isEqualTo(2);
-            var totals = workbook.getSheet("Currency totals");
+            assertThat(home.getCell(8).getStringCellValue()).isEqualTo("Report Test Customer");
+            assertThat(workbook.getSheet("Ödemeler").getLastRowNum()).isEqualTo(4);
+            assertThat(workbook.getSheet("Hasar dosyaları").getLastRowNum()).isEqualTo(2);
+            var totals = workbook.getSheet("Para birimi toplamları");
+            var format = new org.apache.poi.ss.usermodel.DataFormatter(java.util.Locale.forLanguageTag("tr-TR"));
+            assertThat(format.formatCellValue(issued)).isEqualTo("30.04.2025");
+            assertThat(format.formatCellValue(totals.getRow(2).getCell(2))).isEqualTo("1.200,00");
             assertTotal(totals.getRow(1), "EUR", 0, 0, 25, 0, 0);
             assertTotal(totals.getRow(2), "TRY", 1200, 310, 0, 1, 47.50);
             assertTotal(totals.getRow(3), "USD", 650, 100, 100, 1, 12);
-            var monthly = workbook.getSheet("Monthly summary").getRow(1);
+            var monthly = workbook.getSheet("Aylık özet").getRow(1);
             assertThat(monthly.getCell(0).getLocalDateTimeCellValue().toLocalDate()).isEqualTo(LocalDate.parse(APRIL));
             assertThat(monthly.getCell(4).getNumericCellValue()).isEqualTo(999.99);
         }
@@ -110,11 +118,17 @@ class InsuranceReportTest {
                 .andExpect(header().exists("Content-Disposition")).andReturn().getResponse();
         try (var pdf = Loader.loadPDF(response.getContentAsByteArray())) {
             var text = new PDFTextStripper().getText(pdf).replaceAll("\\s+", " ");
-            assertThat(text).contains("Currency totals", "Policies", "Payments", "Claims", "Monthly summary",
-                            "REPORT-CAR", "REPORT-OLD", "1,200.00", "310.00", "25.00", "47.50", "999.99", "115.25")
-                    .doesNotContain("REPORT-HOME", "USD", "650.00", "444.00");
-            assertThat(text).containsPattern("TRY 1 1,200\\.00 310\\.00 0\\.00 1 47\\.50")
-                    .containsPattern("EUR 0 0\\.00 0\\.00 25\\.00 0 0\\.00");
+            assertThat(text).contains("Para birimi toplamları", "Poliçeler", "Ödemeler", "Hasar dosyaları", "Aylık özet",
+                            "MU Sigorta", "Yönetici özeti", "Report Test Customer", "Araç", "Açık", "30.04.2025", "Nisan 2025",
+                            "REPORT-CAR", "REPORT-OLD", "1.200,00", "310,00", "25,00", "47,50", "999,99", "115,25")
+                    .doesNotContain("REPORT-HOME", "USD", "650,00", "444,00");
+            assertThat(text).contains("TRY 1 1.200,00 310,00 0,00 1 47,50", "EUR 0 0,00 0,00 25,00 0 0,00");
+            for (int page = 1; page <= pdf.getNumberOfPages(); page++) {
+                var stripper = new PDFTextStripper();
+                stripper.setStartPage(page);
+                stripper.setEndPage(page);
+                assertThat(stripper.getText(pdf)).containsPattern("Sayfa " + page + "\\s");
+            }
         }
     }
 
@@ -135,15 +149,15 @@ class InsuranceReportTest {
                         .param("to", "2001-01-31"))
                 .andExpect(status().isOk()).andReturn().getResponse().getContentAsByteArray();
         try (var pdf = Loader.loadPDF(empty)) {
-            assertThat(new PDFTextStripper().getText(pdf)).contains("No matching records.");
+            assertThat(new PDFTextStripper().getText(pdf)).contains("Eşleşen kayıt yok.");
         }
         var emptyWorkbook = mvc.perform(get("/api/reports/operations.xlsx").param("from", "2001-01-01")
                         .param("to", "2001-01-31"))
                 .andExpect(status().isOk()).andReturn().getResponse().getContentAsByteArray();
         try (var workbook = new XSSFWorkbook(new ByteArrayInputStream(emptyWorkbook))) {
             assertThat(workbook.getNumberOfSheets()).isEqualTo(6);
-            assertThat(workbook.getSheet("Report info").getRow(6).getCell(1).getStringCellValue())
-                    .isEqualTo("No matching records.");
+            assertThat(workbook.getSheet("Rapor bilgileri").getRow(9).getCell(1).getStringCellValue())
+                    .isEqualTo("Eşleşen kayıt yok.");
             for (int i = 1; i < workbook.getNumberOfSheets(); i++) {
                 assertThat(workbook.getSheetAt(i).getLastRowNum()).isZero();
             }
@@ -152,9 +166,27 @@ class InsuranceReportTest {
                         .param("product", "HOME"))
                 .andExpect(status().isOk()).andReturn().getResponse().getContentAsByteArray();
         try (var workbook = new XSSFWorkbook(new ByteArrayInputStream(partial))) {
-            assertThat(workbook.getSheet("Policies").getLastRowNum()).isEqualTo(1);
-            assertThat(workbook.getSheet("Claims").getLastRowNum()).isZero();
-            assertThat(workbook.getSheet("Monthly summary").getLastRowNum()).isZero();
+            assertThat(workbook.getSheet("Poliçeler").getLastRowNum()).isEqualTo(1);
+            assertThat(workbook.getSheet("Hasar dosyaları").getLastRowNum()).isZero();
+            assertThat(workbook.getSheet("Aylık özet").getLastRowNum()).isZero();
+        }
+    }
+
+    @Test
+    void exportsSummaryWithoutCustomerDetails() throws Exception {
+        var xlsx = mvc.perform(get("/api/reports/operations.xlsx").param("from", APRIL).param("to", APRIL_END)
+                        .param("detail", "SUMMARY")).andExpect(status().isOk()).andReturn().getResponse().getContentAsByteArray();
+        try (var workbook = new XSSFWorkbook(new ByteArrayInputStream(xlsx))) {
+            assertThat(workbook.getNumberOfSheets()).isEqualTo(3);
+            assertThat(workbook.getSheet("Poliçeler")).isNull();
+            assertTotal(workbook.getSheet("Para birimi toplamları").getRow(2), "TRY", 1200, 310, 0, 1, 47.50);
+        }
+        var pdf = mvc.perform(get("/api/reports/operations.pdf").param("from", APRIL).param("to", APRIL_END)
+                        .param("detail", "SUMMARY")).andExpect(status().isOk()).andReturn().getResponse().getContentAsByteArray();
+        try (var document = Loader.loadPDF(pdf)) {
+            assertThat(document.getNumberOfPages()).isEqualTo(2);
+            assertThat(new PDFTextStripper().getText(document)).contains("Yönetici özeti", "Aylık özet")
+                    .doesNotContain("REPORT-CAR", "Report Test Customer");
         }
     }
 

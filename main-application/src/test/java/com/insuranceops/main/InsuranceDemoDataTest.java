@@ -20,6 +20,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 @SpringBootTest
@@ -52,6 +53,26 @@ class InsuranceDemoDataTest {
         COUNTS.forEach((table, amount) -> assertThat(count(table) - before.get(table)).as(table).isEqualTo(amount));
         assertThat(jdbc.sql("SELECT full_name FROM customer WHERE email = 'existing@example.test'")
                 .query(String.class).single()).isEqualTo("Existing Example");
+        assertThat(jdbc.sql("SELECT COUNT(DISTINCT email) FROM customer WHERE REGEXP_LIKE(email, '^[a-z]+[.][a-z]+@example[.]com$')")
+                .query(Integer.class).single()).isEqualTo(300);
+        assertThat(jdbc.sql("SELECT COUNT(DISTINCT vin) FROM vehicle WHERE REGEXP_LIKE(vin, '^ZZ7[A-HJ-NPR-Z0-9]{14}$')")
+                .query(Integer.class).single()).isEqualTo(300);
+        assertThat(jdbc.sql("""
+                SELECT COUNT(*) FROM quote q
+                LEFT JOIN vehicle v ON v.id = q.vehicle_id LEFT JOIN home h ON h.id = q.home_id
+                JOIN customer c ON c.id = COALESCE(v.customer_id, h.customer_id)
+                LEFT JOIN policy p ON p.quote_id = q.id
+                WHERE c.email LIKE '%@example.com' AND (c.created_at > q.created_at OR q.created_at > p.issued_at
+                    OR h.address_line LIKE 'Demo %'
+                    OR (p.status = 'CANCELLED' AND (p.cancelled_on IS NULL OR p.cancelled_on < p.coverage_start_on
+                        OR p.cancelled_on >= p.coverage_end_on)))
+                """).query(Integer.class).single()).isZero();
+        assertThat(jdbc.sql("""
+                SELECT COUNT(*) FROM payment pay JOIN policy p ON p.id = pay.policy_id
+                WHERE p.policy_number LIKE 'DEMO-V1-%' AND
+                    (pay.due_on < p.coverage_start_on OR pay.due_on >= p.coverage_end_on OR pay.paid_at < p.issued_at
+                    OR CAST(SYS_EXTRACT_UTC(pay.paid_at) AS DATE) >= p.cancelled_on)
+                """).query(Integer.class).single()).isZero();
         assertThat(jdbc.sql("SELECT DISTINCT status FROM policy WHERE policy_number LIKE 'DEMO-V1-%'")
                 .query(String.class).list()).containsExactlyInAnyOrder("ACTIVE", "EXPIRED", "CANCELLED");
         assertThat(jdbc.sql("""
@@ -94,13 +115,18 @@ class InsuranceDemoDataTest {
                 SELECT COUNT(*) FROM claim c JOIN policy p ON p.id = c.policy_id
                 WHERE p.policy_number LIKE 'DEMO-V1-%'
                   AND (c.incident_on < p.coverage_start_on OR c.incident_on >= p.coverage_end_on
-                       OR c.reported_on > DATE '2026-12-14')
+                       OR c.reported_on > DATE '2026-12-14'
+                       OR (p.cancelled_on IS NOT NULL AND (c.reported_on >= p.cancelled_on OR c.status = 'OPEN')))
                 """).query(Integer.class).single()).isZero();
     }
 
     @Test
     void exportsActualGeneratedPolicyRowsAndPremiumTotals() throws Exception {
         generator.seed(AS_OF);
+        mvc.perform(get("/api/workspace/policies").param("q", "arc-2025-00001"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.total").value(1))
+                .andExpect(jsonPath("$.rows[0].POLICY_NUMBER").value("DEMO-V1-0001"))
+                .andExpect(jsonPath("$.rows[0].DISPLAY_POLICY_NUMBER").value("ARC-2025-00001"));
         var xlsx = mvc.perform(get("/api/reports/operations.xlsx").param("from", "2025-12-01")
                         .param("to", "2026-11-30")).andExpect(status().isOk())
                 .andReturn().getResponse().getContentAsByteArray();
@@ -109,8 +135,12 @@ class InsuranceDemoDataTest {
                 WHERE p.policy_number LIKE 'DEMO-V1-%'
                 """).query(java.math.BigDecimal.class).single().doubleValue();
         try (var workbook = new XSSFWorkbook(new ByteArrayInputStream(xlsx))) {
-            assertThat(workbook.getSheet("Policies").getLastRowNum()).isEqualTo(500);
-            var totals = workbook.getSheet("Currency totals").getRow(1);
+            var policies = workbook.getSheet("Poliçeler");
+            assertThat(policies.getLastRowNum()).isEqualTo(500);
+            for (int i = 1; i <= policies.getLastRowNum(); i++) {
+                assertThat(policies.getRow(i).getCell(0).getStringCellValue()).matches("(ARC|KNT)-20(25|26)-00[0-5][0-9]{2}");
+            }
+            var totals = workbook.getSheet("Para birimi toplamları").getRow(1);
             assertThat(totals.getCell(0).getStringCellValue()).isEqualTo("TRY");
             assertThat(totals.getCell(2).getNumericCellValue()).isEqualTo(expected);
         }
@@ -119,7 +149,8 @@ class InsuranceDemoDataTest {
                 .andReturn().getResponse().getContentAsByteArray();
         try (var document = Loader.loadPDF(pdf)) {
             assertThat(new PDFTextStripper().getText(document))
-                    .contains("DEMO-V1-0001", "Currency totals", "TRY").doesNotContain("HOME");
+                    .contains("ARC-2025-00001", "Para birimi toplamları", "TRY")
+                    .doesNotContain("DEMO-V1-", "Konut");
         }
     }
 

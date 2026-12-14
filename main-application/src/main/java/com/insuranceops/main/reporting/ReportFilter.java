@@ -35,6 +35,10 @@ record ReportFilter(LocalDate from, LocalDate to, Product product) {
     }
 
     String scope() {
-        return from + " to " + to + "  |  " + (product == null ? "All insurance" : product);
+        return ReportLabels.DATE.format(from) + " – " + ReportLabels.DATE.format(to) + "  |  " + productLabel();
+    }
+
+    String productLabel() {
+        return product == null ? "Tüm sigorta ürünleri" : ReportLabels.product(product.name());
     }
 }

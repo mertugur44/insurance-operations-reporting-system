@@ -26,7 +26,7 @@ class ExcelReportWriter {
 
     byte[] write(ReportFilter filter, List<ReportTable> tables) throws IOException {
         try (var workbook = new XSSFWorkbook(); var output = new ByteArrayOutputStream()) {
-            workbook.getProperties().getCoreProperties().setTitle("Insurance operations | " + filter.scope());
+            workbook.getProperties().getCoreProperties().setTitle(ReportLabels.BRAND + " | " + filter.scope());
             var headerStyle = workbook.createCellStyle();
             var font = workbook.createFont();
             font.setBold(true);
@@ -34,21 +34,23 @@ class ExcelReportWriter {
             headerStyle.setFont(font);
             headerStyle.setFillForegroundColor(IndexedColors.DARK_BLUE.getIndex());
             headerStyle.setFillPattern(FillPatternType.SOLID_FOREGROUND);
-            var styles = Map.of(Kind.DATE, formatted(workbook, "yyyy-mm-dd"),
-                    Kind.MONEY, formatted(workbook, "#,##0.00"), Kind.COUNT, formatted(workbook, "#,##0"));
+            headerStyle.setWrapText(true);
+            var styles = Map.of(Kind.DATE, formatted(workbook, "[$-041F]dd.mm.yyyy"),
+                    Kind.MONTH, formatted(workbook, "[$-041F]mmmm yyyy"),
+                    Kind.MONEY, formatted(workbook, "[$-041F]#,##0.00"), Kind.COUNT, formatted(workbook, "[$-041F]#,##0"));
             addReportInfo(workbook, filter, tables, headerStyle, styles.get(Kind.DATE));
 
             for (var table : tables) {
                 var sheet = workbook.createSheet(table.title());
                 sheet.createFreezePane(0, 1);
                 var header = sheet.createRow(0);
-                header.setHeightInPoints(22);
+                header.setHeightInPoints(30);
                 for (int i = 0; i < table.columns().size(); i++) {
                     var column = table.columns().get(i);
                     var cell = header.createCell(i);
                     cell.setCellValue(column.header());
                     cell.setCellStyle(headerStyle);
-                    sheet.setColumnWidth(i, 256 * Math.max(column.header().length() + 3, column.width() / 5));
+                    sheet.setColumnWidth(i, 256 * columnWidth(table, i));
                 }
                 for (int i = 0; i < table.rows().size(); i++) {
                     var row = sheet.createRow(i + 1);
@@ -66,19 +68,22 @@ class ExcelReportWriter {
 
     private static void addReportInfo(XSSFWorkbook workbook, ReportFilter filter, List<ReportTable> tables,
                                       CellStyle headingStyle, CellStyle dateStyle) {
-        var sheet = workbook.createSheet("Report info");
+        var sheet = workbook.createSheet("Rapor bilgileri");
         sheet.setColumnWidth(0, 23 * 256);
-        sheet.setColumnWidth(1, 76 * 256);
+        sheet.setColumnWidth(1, 115 * 256);
         var heading = sheet.createRow(0).createCell(0);
-        heading.setCellValue("Insurance operations");
+        heading.setCellValue(ReportLabels.BRAND);
         heading.setCellStyle(headingStyle);
-        addInfoRow(sheet, 1, "From (inclusive)", filter.from(), dateStyle);
-        addInfoRow(sheet, 2, "To (inclusive)", filter.to(), dateStyle);
-        addInfoRow(sheet, 3, "Product", filter.product() == null ? "All insurance" : filter.product().name(), null);
-        addInfoRow(sheet, 4, "Currency totals", "Calculated from matching operations by currency.", null);
-        addInfoRow(sheet, 5, "Monthly summary", "Stored batch snapshots for complete months in the range.", null);
+        addInfoRow(sheet, 1, "Başlangıç (dahil)", filter.from(), dateStyle);
+        addInfoRow(sheet, 2, "Bitiş (dahil)", filter.to(), dateStyle);
+        addInfoRow(sheet, 3, "Ürün", filter.productLabel(), null);
+        addInfoRow(sheet, 4, "Rapor", ReportLabels.SUBTITLE, null);
+        addInfoRow(sheet, 5, "Tarih filtresi", ReportLabels.DATE_BASIS, null);
+        addInfoRow(sheet, 6, "Ödeme toplamları", ReportLabels.PAYMENT_BASIS, null);
+        addInfoRow(sheet, 7, "Aylık özet", ReportLabels.MONTH_BASIS, null);
+        addInfoRow(sheet, 8, "Para birimi toplamları", "Her para birimi ayrı gösterilir.", null);
         if (tables.stream().allMatch(table -> table.rows().isEmpty())) {
-            addInfoRow(sheet, 6, "Result", "No matching records.", null);
+            addInfoRow(sheet, 9, "Sonuç", "Eşleşen kayıt yok.", null);
         }
     }
 
@@ -94,17 +99,33 @@ class ExcelReportWriter {
         return style;
     }
 
+    private static int columnWidth(ReportTable table, int index) {
+        var column = table.columns().get(index);
+        int width = Math.max(column.header().length() + 4, column.kind() == Kind.MONTH ? 19 : 15);
+        if (column.kind() == Kind.TEXT) {
+            int longest = table.rows().stream().map(row -> row.get(index)).filter(String.class::isInstance)
+                    .mapToInt(value -> ((String) value).length()).max().orElse(0);
+            width = Math.max(width, longest + 4);
+        }
+        return Math.min(width, 42);
+    }
+
     private static void writeCell(Cell cell, Object value, CellStyle style) {
-        if (value instanceof LocalDate date && !date.isBefore(EXCEL_EPOCH)) {
-            cell.setCellValue(date);
-            cell.setCellStyle(style);
+        if (value instanceof LocalDate date) {
+            if (date.isBefore(EXCEL_EPOCH)) {
+                cell.setCellValue((style.getDataFormatString().contains("mmmm") ? ReportLabels.MONTH : ReportLabels.DATE)
+                        .format(date));
+            } else {
+                cell.setCellValue(date);
+                cell.setCellStyle(style);
+            }
         } else if (value instanceof Number number) {
             var exact = new BigDecimal(number.toString());
             if (exact.stripTrailingZeros().precision() <= 15) {
                 cell.setCellValue(number.doubleValue());
                 cell.setCellStyle(style);
             } else {
-                cell.setCellValue(exact.toPlainString());
+                cell.setCellValue(exact.toPlainString().replace('.', ','));
             }
         } else if (value != null) {
             cell.setCellValue(value.toString());

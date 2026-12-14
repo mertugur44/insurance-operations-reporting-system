@@ -107,7 +107,10 @@ class InsuranceRepository {
     }
 
     boolean cancelActivePolicy(long id) {
-        return jdbc.sql("UPDATE policy SET status = 'CANCELLED' WHERE id = :id AND status = 'ACTIVE'")
+        return jdbc.sql("""
+                UPDATE policy SET status = 'CANCELLED', cancelled_on = TRUNC(SYS_EXTRACT_UTC(SYSTIMESTAMP))
+                WHERE id = :id AND status = 'ACTIVE'
+                """)
                 .param("id", id).update() == 1;
     }
 
