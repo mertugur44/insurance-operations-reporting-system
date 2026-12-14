@@ -30,10 +30,6 @@ record ReportFilter(LocalDate from, LocalDate to, Product product) {
         return to.plusDays(1);
     }
 
-    boolean contains(LocalDate date) {
-        return date != null && !date.isBefore(from) && !date.isAfter(to);
-    }
-
     String scope() {
         return ReportLabels.DATE.format(from) + " – " + ReportLabels.DATE.format(to) + "  |  " + productLabel();
     }

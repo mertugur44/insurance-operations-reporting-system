@@ -21,7 +21,8 @@ export async function request(path, body, options = {}) {
             400: 'Girilen bilgileri kontrol edin.',
             404: 'İstenen kayıt bulunamadı.',
             409: 'Kayıt bu işleme uygun değil. Güncel durumunu kontrol edin.',
-            502: 'Eski sistemin SOAP hizmetine erişilemedi.'
+            502: 'Eski sistemin SOAP hizmetine erişilemedi.',
+            503: 'Rapor hazırlama kapasitesi dolu. Biraz sonra tekrar deneyin.'
         };
         throw new Error(errorLabels.get(detail) || fallback[response.status] ||
             `İşlem tamamlanamadı (HTTP ${response.status}).`);
@@ -58,6 +59,13 @@ export function date(value) {
     if (!value) return '—';
     return new Intl.DateTimeFormat(locale, {day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC'})
         .format(new Date(`${value.slice(0, 10)}T00:00:00Z`));
+}
+
+export function refreshTime(value) {
+    if (!value) return 'Bilinmiyor';
+    return new Intl.DateTimeFormat(locale, {
+        dateStyle: 'short', timeStyle: 'short', timeZone: 'Europe/Istanbul'
+    }).format(new Date(value));
 }
 
 export function monthLabel(value, month = 'long') {

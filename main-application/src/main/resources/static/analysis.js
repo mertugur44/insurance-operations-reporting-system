@@ -1,4 +1,4 @@
-import {data, date, escape, formError, money, monthLabel, number, request, title, today} from './workspace-api.js';
+import {data, date, escape, formError, money, monthLabel, number, refreshTime, request, title, today} from './workspace-api.js';
 
 const examples = [
     ['Portföy', 'Portföyümüzdeki poliçeleri ve primleri ürün bazında karşılaştır.', 'year'],
@@ -305,18 +305,21 @@ function showReport(output, report, label) {
     const charts = comparisonCharts(comparisonPoints, scope, portfolio.length)
         + comparisonCharts(otherPoints, scope, 2);
     const multipleCurrencies = new Set([...portfolio, ...metrics.values()].map(item => item.currency)).size > 1;
+    const hasMonthlyData = [...metrics.values()].some(item => item.source === 'MONTHLY');
     const findings = report.findings.map(({finding, evidence, comparison, difference}) => {
         const sharedProduct = comparison?.product === evidence.product && evidence.product !== scope.product;
         const findingScope = sharedProduct ? {...scope, product: evidence.product} : scope;
-        const measure = (item, label = measureContext(item, findingScope, multipleCurrencies), value = item.value) => `
+        const measure = (item, label = measureContext(item, findingScope, multipleCurrencies), value = item.value, showRefresh = true) => `
             <div><dt${label ? '' : ' class="sr-only"'}>${escape(label || 'Değer')}</dt>
-                <dd>${escape(formatValue(item, value))}</dd></div>`;
+                <dd>${escape(formatValue(item, value))}</dd>
+                ${showRefresh && item.source === 'MONTHLY'
+                    ? `<dd class="analysis-evidence-context">Son yenileme: ${escape(refreshTime(item.refreshedAt))}</dd>` : ''}</div>`;
         return `
         <li id="analysis-finding-${finding}" class="analysis-evidence-row" tabindex="-1">
             <div><h4>${escape(evidence.label)}</h4>
                 ${sharedProduct ? `<p class="analysis-evidence-context">${escape(title(evidence.product))}</p>` : ''}</div>
             <dl class="analysis-observations">${measure(evidence)}
-                ${comparison ? measure(comparison) + measure(evidence, 'Fark', difference) : ''}
+                ${comparison ? measure(comparison) + measure(evidence, 'Fark', difference, false) : ''}
             </dl>
         </li>`;
     }).join('');
@@ -326,6 +329,7 @@ function showReport(output, report, label) {
                 <p>${escape(label)} · ${escape(period(report.scope))} ·
                     ${report.scope.product ? escape(title(report.scope.product)) : 'Tüm ürünler'}</p></div>
         </header>
+        ${hasMonthlyData ? '<p class="subtitle">Aylık bulgular son başarılı toplu işlemden alınır. Canlı kayıtlar değişmiş olabilir. Yenileme saatleri Türkiye saatidir.</p>' : ''}
         <div class="analysis-kpi-groups">${indicators}</div>
         <div class="analysis-report-grid${charts ? '' : ' analysis-report-grid-single'}">
             ${charts ? `<section class="analysis-report-panel" aria-labelledby="analysis-charts-title">
@@ -339,7 +343,7 @@ function showReport(output, report, label) {
         </div>
         <section class="analysis-report-panel analysis-evidence" aria-labelledby="analysis-findings-title">
             <div class="analysis-evidence-heading"><h3 id="analysis-findings-title">Bulgular</h3>
-                <p>Durum tarihi ${escape(date(report.scope.asOf))}</p></div>
+                <p>${hasMonthlyData ? 'Analiz tarihi' : 'Durum tarihi'} ${escape(date(report.scope.asOf))}</p></div>
             <ul class="analysis-evidence-list">${findings}</ul>
         </section>`;
     output.querySelectorAll('[data-finding]').forEach(link => link.addEventListener('click', event => {

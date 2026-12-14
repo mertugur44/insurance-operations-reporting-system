@@ -3,6 +3,7 @@ package com.insuranceops.main;
 import java.io.ByteArrayInputStream;
 import java.math.BigDecimal;
 import java.time.LocalDate;
+import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.UUID;
 
@@ -31,6 +32,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 @SpringBootTest
@@ -71,6 +73,11 @@ class InsuranceReportTest {
                     payment_due_count, payment_due_total, payment_paid_count, payment_paid_total, claim_count, claim_total)
                 VALUES (DATE '2025-04-01', 'VEHICLE', 'TRY', 2, 999.99, 3, 500, 1, 200, 4, 115.25)
                 """).update();
+        jdbc.sql("DELETE FROM monthly_summary_refresh WHERE month_start = DATE '2025-04-01'").update();
+        jdbc.sql("""
+                INSERT INTO monthly_summary_refresh (month_start, refreshed_at)
+                VALUES (DATE '2025-04-01', TIMESTAMP '2025-05-02 09:15:00 +00:00')
+                """).update();
     }
 
     @Test
@@ -110,6 +117,7 @@ class InsuranceReportTest {
             var monthly = workbook.getSheet("Aylık özet").getRow(1);
             assertThat(monthly.getCell(0).getLocalDateTimeCellValue().toLocalDate()).isEqualTo(LocalDate.parse(APRIL));
             assertThat(monthly.getCell(4).getNumericCellValue()).isEqualTo(999.99);
+            assertThat(monthly.getCell(11).getStringCellValue()).isEqualTo("02.05.2025 12:15");
         }
     }
 
@@ -126,6 +134,7 @@ class InsuranceReportTest {
                             "REPORT-CAR", "REPORT-OLD", "1.200,00", "310,00", "25,00", "47,50", "999,99", "115,25")
                     .doesNotContain("REPORT-HOME", "USD", "650,00", "444,00");
             assertThat(text).contains("TRY 1 1.200,00 310,00 0,00 1 47,50", "EUR 0 0,00 0,00 25,00 0 0,00");
+            assertThat(text).contains("Son yenileme", "02.05.2025 12:15");
             for (int page = 1; page <= pdf.getNumberOfPages(); page++) {
                 var stripper = new PDFTextStripper();
                 stripper.setStartPage(page);
@@ -194,6 +203,42 @@ class InsuranceReportTest {
     }
 
     @Test
+    void capsDetailedSectionsAndStillAggregatesAllRowsInSummary() throws Exception {
+        jdbc.sql("""
+                INSERT INTO payment (policy_id, due_on, amount)
+                SELECT p.id, DATE '2025-04-20', 0.01 FROM policy p
+                CROSS JOIN (SELECT LEVEL FROM dual CONNECT BY LEVEL <= 9996)
+                WHERE p.policy_number = 'REPORT-CAR'
+                """).update();
+        var limit = mvc.perform(get("/api/reports/operations.xlsx").param("from", APRIL).param("to", APRIL_END))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsByteArray();
+        try (var workbook = new XSSFWorkbook(new ByteArrayInputStream(limit))) {
+            assertThat(workbook.getSheet("Ödemeler").getLastRowNum()).isEqualTo(10_000);
+        }
+        jdbc.sql("""
+                INSERT INTO payment (policy_id, due_on, amount)
+                SELECT id, DATE '2025-04-20', 0.04 FROM policy WHERE policy_number = 'REPORT-CAR'
+                """).update();
+        for (String format : List.of("xlsx", "pdf")) {
+            mvc.perform(get("/api/reports/operations." + format).param("from", APRIL).param("to", APRIL_END))
+                    .andExpect(status().isBadRequest());
+        }
+        var summary = mvc.perform(get("/api/reports/operations.xlsx").param("from", APRIL).param("to", APRIL_END)
+                        .param("detail", "SUMMARY"))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsByteArray();
+        try (var workbook = new XSSFWorkbook(new ByteArrayInputStream(summary))) {
+            assertThat(workbook.getSheet("Ödemeler")).isNull();
+            assertTotal(workbook.getSheet("Para birimi toplamları").getRow(2), "TRY", 1200, 410, 0, 1, 47.50);
+        }
+    }
+
+    @Test
+    void exposesSnapshotRefreshInTheWorkspace() throws Exception {
+        mvc.perform(get("/api/workspace/monthly").param("from", APRIL).param("to", APRIL_END))
+                .andExpect(status().isOk()).andExpect(jsonPath("$[0].REFRESHED_AT").value("2025-05-02T09:15:00+00:00"));
+    }
+
+    @Test
     void groundsAgentToolsInOracleAggregatesAndStoredBatchSnapshots() {
         var scope = new Scope(LocalDate.parse(APRIL), LocalDate.parse(APRIL_END), Product.VEHICLE, LocalDate.of(2025, 5, 2));
         assertMetric(analysisData.read(Tool.PORTFOLIO, scope), Metric.PREMIUM, "TRY", "1200.00");
@@ -202,7 +247,10 @@ class InsuranceReportTest {
         assertMetric(payments, Metric.OVERDUE, "TRY", "10");
         assertMetric(payments, Metric.PAID, "EUR", "25");
         assertMetric(analysisData.read(Tool.CLAIMS, scope), Metric.CLAIMED, "TRY", "47.50");
-        assertMetric(analysisData.read(Tool.MONTHLY, scope), Metric.PREMIUM, "TRY", "999.99");
+        var snapshots = analysisData.read(Tool.MONTHLY, scope);
+        assertMetric(snapshots, Metric.PREMIUM, "TRY", "999.99");
+        assertThat(snapshots).allSatisfy(value -> assertThat(value.refreshedAt())
+                .isEqualTo(OffsetDateTime.parse("2025-05-02T09:15:00Z")));
         var renewals = new Scope(LocalDate.of(2025, 12, 1), LocalDate.of(2026, 1, 15),
                 Product.VEHICLE, LocalDate.of(2025, 12, 1));
         assertMetric(analysisData.read(Tool.RENEWALS, renewals), Metric.RENEWALS, "TRY", "1");

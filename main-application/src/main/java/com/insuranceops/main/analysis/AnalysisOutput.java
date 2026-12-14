@@ -2,6 +2,7 @@ package com.insuranceops.main.analysis;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
+import java.time.OffsetDateTime;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.List;
@@ -53,10 +54,10 @@ final class AnalysisOutput {
         }
     }
     record Evidence(String id, Tool source, Metric metric, String label, Product product, String currency, LocalDate from,
-                    LocalDate to, String value) {
+                    LocalDate to, String value, OffsetDateTime refreshedAt) {
         Evidence(String id, Tool source, Value value) {
             this(id, source, value.metric(), value.metric().label, value.product(), value.currency(), value.from(), value.to(),
-                    value.value().toPlainString());
+                    value.value().toPlainString(), value.refreshedAt());
         }
     }
     record Observation(int finding, Evidence evidence, Evidence comparison, String difference) {

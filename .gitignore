@@ -23,6 +23,10 @@ logs/
 # Environment
 .env
 .env.*
+/analysis.env
+/analysis.env.*
+!/analysis.env.example
+/.local-run/
 
 # Maven
 .mvn/timing.properties

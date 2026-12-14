@@ -32,13 +32,14 @@ public class AnalysisData {
                 var to = from.plusMonths(1).minusDays(1);
                 var product = Product.valueOf(month.productType());
                 var currency = month.currencyCode();
+                var refreshedAt = month.refreshedAt();
                 values.addAll(List.of(
-                        new Value(Metric.POLICIES, product, currency, from, to, java.math.BigDecimal.valueOf(month.policyCount())),
-                        new Value(Metric.PREMIUM, product, currency, from, to, month.premiumTotal()),
-                        new Value(Metric.DUE, product, currency, from, to, month.paymentDueTotal()),
-                        new Value(Metric.PAID, product, currency, from, to, month.paymentPaidTotal()),
-                        new Value(Metric.CLAIMS, product, currency, from, to, java.math.BigDecimal.valueOf(month.claimCount())),
-                        new Value(Metric.CLAIMED, product, currency, from, to, month.claimTotal())));
+                        new Value(Metric.POLICIES, product, currency, from, to, java.math.BigDecimal.valueOf(month.policyCount()), refreshedAt),
+                        new Value(Metric.PREMIUM, product, currency, from, to, month.premiumTotal(), refreshedAt),
+                        new Value(Metric.DUE, product, currency, from, to, month.paymentDueTotal(), refreshedAt),
+                        new Value(Metric.PAID, product, currency, from, to, month.paymentPaidTotal(), refreshedAt),
+                        new Value(Metric.CLAIMS, product, currency, from, to, java.math.BigDecimal.valueOf(month.claimCount()), refreshedAt),
+                        new Value(Metric.CLAIMED, product, currency, from, to, month.claimTotal(), refreshedAt)));
             }
             return values;
         }

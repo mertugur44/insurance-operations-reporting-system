@@ -2,6 +2,7 @@ package com.insuranceops.main.analysis;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
+import java.time.OffsetDateTime;
 
 public final class AnalysisMetrics {
     private AnalysisMetrics() {}
@@ -41,5 +42,10 @@ public final class AnalysisMetrics {
 
     public record Scope(LocalDate from, LocalDate to, Product product, LocalDate asOf) {}
 
-    public record Value(Metric metric, Product product, String currency, LocalDate from, LocalDate to, BigDecimal value) {}
+    public record Value(Metric metric, Product product, String currency, LocalDate from, LocalDate to, BigDecimal value,
+                        OffsetDateTime refreshedAt) {
+        public Value(Metric metric, Product product, String currency, LocalDate from, LocalDate to, BigDecimal value) {
+            this(metric, product, currency, from, to, value, null);
+        }
+    }
 }

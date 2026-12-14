@@ -54,7 +54,7 @@ class BatchOperationsRepository {
         jdbc.sql("LOCK TABLE monthly_insurance_summary IN EXCLUSIVE MODE").update();
         jdbc.sql("DELETE FROM monthly_insurance_summary WHERE month_start = :fromDate")
                 .param("fromDate", monthStart).update();
-        return jdbc.sql("""
+        int written = jdbc.sql("""
                 INSERT INTO monthly_insurance_summary (
                     month_start, product_type, currency_code, policy_count, premium_total,
                     payment_due_count, payment_due_total, payment_paid_count, payment_paid_total,
@@ -89,5 +89,13 @@ class BatchOperationsRepository {
                        SUM(due_count), SUM(due_total), SUM(paid_count), SUM(paid_total), SUM(claims), SUM(claim_total)
                 FROM activity GROUP BY product_type, currency_code
                 """).param("fromDate", monthStart).param("toDate", monthStart.plusMonths(1)).update();
+        jdbc.sql("""
+                MERGE INTO monthly_summary_refresh target
+                USING (SELECT :monthStart AS month_start FROM dual) source
+                ON (target.month_start = source.month_start)
+                WHEN MATCHED THEN UPDATE SET refreshed_at = SYSTIMESTAMP
+                WHEN NOT MATCHED THEN INSERT (month_start, refreshed_at) VALUES (source.month_start, SYSTIMESTAMP)
+                """).param("monthStart", monthStart).update();
+        return written;
     }
 }

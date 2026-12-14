@@ -121,8 +121,15 @@ class InsuranceBatchTest {
 
         run("monthly-summary", MONTH);
         try {
+            assertThat(jdbc.sql("SELECT refreshed_at FROM monthly_summary_refresh WHERE month_start = ?")
+                    .param(MONTH).query(java.time.OffsetDateTime.class).single()).isNotNull();
+            update("UPDATE monthly_summary_refresh SET refreshed_at = TIMESTAMP '2002-03-01 00:00:00 +00:00' WHERE month_start = ?",
+                    MONTH);
             update("UPDATE payment SET amount = 40 WHERE id = ?", paid);
             run("monthly-summary", MONTH);
+            assertThat(jdbc.sql("SELECT refreshed_at FROM monthly_summary_refresh WHERE month_start = ?")
+                    .param(MONTH).query(java.time.OffsetDateTime.class).single().toInstant())
+                    .isAfter(java.time.Instant.parse("2002-03-01T00:00:00Z"));
             assertThat(jdbc.sql("""
                     SELECT product_type || ':' || currency_code FROM monthly_insurance_summary
                     WHERE month_start = ? ORDER BY product_type
@@ -140,6 +147,7 @@ class InsuranceBatchTest {
                     1L, new BigDecimal("40"), 2L, new BigDecimal("50"));
         } finally {
             update("DELETE FROM monthly_insurance_summary WHERE month_start = ?", MONTH);
+            update("DELETE FROM monthly_summary_refresh WHERE month_start = ?", MONTH);
         }
     }
 
