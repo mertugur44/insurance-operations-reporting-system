@@ -4,6 +4,11 @@ spring:
       enabled: false
     jdbc:
       initialize-schema: never
+analysis:
+  enabled: ${INSURANCE_AI_ENABLED:false}
+  account-id: ${CLOUDFLARE_ACCOUNT_ID:}
+  api-token: ${CLOUDFLARE_API_TOKEN:}
+  model: ${CLOUDFLARE_AI_MODEL:@cf/google/gemma-4-26b-a4b-it}
 ---
 spring:
   config:

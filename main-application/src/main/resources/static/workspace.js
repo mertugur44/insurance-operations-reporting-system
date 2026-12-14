@@ -1,5 +1,6 @@
 import {data, date, escape, formError, money, monthLabel, number, request, title, today, workspacePath} from './workspace-api.js';
 import {availableActions, showRecord, workflow} from './workflows.js';
+import {renderAnalysis} from './analysis.js';
 
 const content = document.querySelector('#content');
 const notice = document.querySelector('#notice');
@@ -7,7 +8,8 @@ const navigation = document.querySelector('#navigation');
 const menu = document.querySelector('#menu-toggle');
 const labels = {
     dashboard: 'Genel Bakış', customers: 'Müşteriler', vehicles: 'Araçlar ve Konutlar', homes: 'Araçlar ve Konutlar',
-    quotes: 'Teklifler', policies: 'Poliçeler', payments: 'Ödemeler', claims: 'Hasar Dosyaları', reports: 'Raporlar'
+    quotes: 'Teklifler', policies: 'Poliçeler', payments: 'Ödemeler', claims: 'Hasar Dosyaları', reports: 'Raporlar',
+    analysis: 'Akıllı Analiz Merkezi'
 };
 const lists = {
     customers: {
@@ -107,6 +109,7 @@ function navigate(focus = false) {
     menu.setAttribute('aria-expanded', 'false');
     if (active === 'dashboard') renderDashboard(signal);
     else if (active === 'reports') renderReports(signal);
+    else if (active === 'analysis') renderAnalysis(content, signal);
     else renderList(active, target.query);
     if (focus) {
         content.focus();
