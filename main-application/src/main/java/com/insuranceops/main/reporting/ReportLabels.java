@@ -1,5 +1,6 @@
 package com.insuranceops.main.reporting;
 
+import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
 import java.util.Locale;
 
@@ -8,10 +9,12 @@ final class ReportLabels {
     static final String SUBTITLE = "Sigorta Operasyonları";
     static final String DATE_BASIS = "İki tarih de dahildir. Poliçeler ve primler düzenleme, hasarlar bildirim tarihine göre hesaplanır.";
     static final String PAYMENT_BASIS = "Ödemeler vade ve tahsilat tarihlerine göre ayrı ayrı toplanır. Saatli kayıtlar UTC gününe göre değerlendirilir.";
-    static final String MONTH_BASIS = "Aylık özet, seçilen aralıktaki tam ayların son toplu işlem sonuçlarını gösterir.";
+    static final String MONTH_BASIS = "Aylık özet, tam aylar için son başarılı toplu işlemin verilerini gösterir. Yenileme saati Türkiye saatidir.";
     static final Locale TURKISH = Locale.forLanguageTag("tr-TR");
     static final DateTimeFormatter DATE = DateTimeFormatter.ofPattern("dd.MM.uuuu", TURKISH);
     static final DateTimeFormatter MONTH = DateTimeFormatter.ofPattern("MMMM uuuu", TURKISH);
+    static final DateTimeFormatter REFRESH_TIME = DateTimeFormatter.ofPattern("dd.MM.uuuu HH:mm", TURKISH)
+            .withZone(ZoneId.of("Europe/Istanbul"));
 
     private ReportLabels() {}
 

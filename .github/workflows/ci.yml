@@ -1,0 +1,63 @@
+name: Maven CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    name: Build and test with Oracle
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    env:
+      COMPOSE_PROJECT_NAME: insurance-ci-${{ github.run_id }}-${{ github.run_attempt }}
+      ORACLE_PORT: '1521'
+      ORACLE_APP_PASSWORD: CiOracleTest1
+      INSURANCE_AI_ENABLED: 'false'
+      INSURANCE_AI_LIVE_TEST: 'false'
+
+    steps:
+      - name: Check out source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Java 17 and Maven cache
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '17'
+          cache: maven
+          cache-dependency-path: '**/pom.xml'
+
+      - name: Start disposable Oracle database
+        id: oracle
+        run: docker compose up -d --wait --wait-timeout 300 oracle
+
+      - name: Build and run unit and integration tests
+        run: >-
+          mvn -B -ntp verify -Doracle.tests=true -Dbatch.tests=true -Ddemo.tests=true
+          -Danalysis.evaluation=false -Danalysis.evaluation.live=false -Dmaven.test.failure.ignore=false
+
+      - name: Run mocked analysis evaluation
+        run: |
+          java -jar main-application/target/main-application-0.1.0-SNAPSHOT.jar --demo-data
+          mvn -B -ntp -Dtest=AnalysisEvaluationTest -Dsurefire.failIfNoSpecifiedTests=false \
+            -Danalysis.evaluation=true -Danalysis.evaluation.live=false -Dmaven.test.failure.ignore=false test
+
+      - name: Upload Maven test reports
+        if: ${{ always() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: maven-test-reports
+          path: '**/target/surefire-reports/'
+          if-no-files-found: warn
+
+      - name: Remove disposable Oracle database
+        if: ${{ always() && steps.oracle.outcome != 'skipped' }}
+        run: docker compose down --volumes

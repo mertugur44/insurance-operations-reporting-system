@@ -1,287 +1,253 @@
 # Insurance Operations & Reporting System
 
-MU Sigorta is a fictional insurance operations application for this learning and portfolio project. It does not represent a real insurer, and all seeded people, addresses and insurance records are synthetic.
+MU Sigorta is a fictional, local portfolio application for vehicle and home insurance. The Turkish workspace supports customer import, insured assets, quotes, policy issuance and cancellation, installment payments, claims, and operational reporting. All bundled people, addresses, and insurance records are synthetic.
 
-Phase 1 runs a customer lookup between two Java 17 Spring Boot applications. The legacy SOAP service serves seeded fake customer data. The main application calls it over HTTP and validates the response against the shared XSD.
+The Maven reactor builds two Java 17 and Spring Boot 4.2.0 applications. The legacy service uses Spring Web Services and SOAP 1.1. The main application uses Spring MVC, JDBC, Oracle Database Free with Flyway and PL/SQL, Spring Batch, Apache POI for Excel, and JasperReports for PDF. The frontend uses HTML, CSS, and JavaScript. Optional analysis uses Spring AI 2.1.0 and Cloudflare Workers AI.
 
-## Run locally
+## Quick start
 
-From the repository root, build both applications with Java 17 and Maven.
+Install a Java 17 JDK, Maven, and Docker with Docker Compose. The commands below use Windows PowerShell 5.1 or later. Run them from the repository root and make Java and Maven available on PATH for the manual commands.
 
-```sh
-mvn verify
+1. Start Docker Desktop, then run `.\Start.ps1`. The launcher starts the `mu-sigorta-demo` Oracle Compose project on port 1524, builds the app if needed, and opens [MU Sigorta](http://127.0.0.1:8080). It finds Java through `JAVA_HOME` or PATH and Maven through `MAVEN_HOME`, `M2_HOME`, PATH, or the local Maven Wrapper cache.
+2. To load the fictional portfolio, use a second PowerShell session from the repository root. Refresh the workspace when the command finishes.
+
+```powershell
+$env:ORACLE_PORT = '1524'
+java -jar .\main-application\target\main-application-0.1.0-SNAPSHOT.jar --demo-data
 ```
 
-Start the legacy service in one terminal.
+Use `.\Restart.ps1` to rebuild and restart, or `.\Stop.ps1` to stop the app launched from this checkout. The database and its volume stay in place. Stop Oracle separately with `docker compose -p mu-sigorta-demo stop`. The start and restart scripts accept `-NoBrowser`. Logs are under `.local-run/`. If the default execution policy blocks local scripts, use `powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File .\Start.ps1`.
 
-```sh
-java -jar legacy-soap-service/target/legacy-soap-service-0.1.0-SNAPSHOT-exec.jar
+The seeder creates 300 customers and 500 policies across both products, plus their assets, quotes, payments, and claims. It prints a report range covering 12 complete months and runs monthly summaries for that range. An optional `--as-of=YYYY-MM-DD` sets the seed date on a fresh database. Reruns keep the recorded seed date and rebuild the summaries without duplicating the portfolio.
+
+### Manual launch
+
+Use this path to run the app in the foreground. Set `ORACLE_PORT` before both Compose and Java so the app connects to the same database.
+
+```powershell
+mvn -B -ntp package -DskipTests
+$env:ORACLE_PORT = '1524'
+docker compose -p mu-sigorta-demo up -d --wait oracle
+java -jar .\main-application\target\main-application-0.1.0-SNAPSHOT.jar --serve
 ```
 
-The SOAP endpoint is `http://127.0.0.1:8081/ws`. Import [customers.wsdl](http://127.0.0.1:8081/ws/customers.wsdl) into SoapUI to call `GetCustomer` with customer ID `1001`.
+The default Compose port is 1521 when `ORACLE_PORT` is unset. Oracle uses the `FREEPDB1` service and `insurance` schema. Compose and Spring Boot share the development password `InsuranceLocal1` and accept `ORACLE_APP_PASSWORD` as an override. Set it consistently before creating a new database volume. Use `--server.port=8082` on the manual Java command if port 8080 is occupied.
 
-In a second terminal, run the main application.
+## Architecture
 
-```sh
-java -jar main-application/target/main-application-0.1.0-SNAPSHOT.jar --customer-id=1001
+`legacy-soap-service` owns the WSDL and customer XSD. `main-application` packages that XSD to validate the response and exposes the same-origin workspace and REST API. Flyway applies the [versioned Oracle migrations](main-application/src/main/resources/db/migration) when the Oracle profile starts. The PowerShell launcher manages the main app and demo database. Start the legacy service separately for SOAP customer import.
+
+```mermaid
+flowchart LR
+    Browser["MU Sigorta browser workspace<br/>HTML, CSS and JavaScript"]
+    Launcher["Local PowerShell launcher"]
+    CI["GitHub Actions<br/>Maven build and automated tests"]
+    SoapUI["SoapUI project<br/>manual contract suite"]
+    Legacy["legacy-soap-service · port 8081<br/>GetCustomer · WSDL and XSD"]
+    Oracle["Oracle Free · Docker Compose<br/>Operations data, PL/SQL, batch metadata and monthly snapshots"]
+    Cloudflare["Cloudflare Workers AI<br/>OpenAI-compatible API · Gemma 4 default"]
+
+    subgraph Main["main-application · port 8080"]
+        API["Spring MVC<br/>static assets and /api"]
+        Operations["Insurance operations<br/>services and JDBC repositories"]
+        Workspace["Workspace queries<br/>lists and dashboard"]
+        Reports["Report service<br/>Apache POI XLSX and JasperReports PDF"]
+        Batch["Spring Batch jobs<br/>expiry, overdue payments and monthly summary"]
+        Flyway["Flyway migrations"]
+        Analysis["Analysis orchestrator"]
+        Analyst["Operations Analysis Agent<br/>allowlisted, read-only tools"]
+        Evidence["AnalysisData<br/>aggregate-only adapter"]
+        ReportStore["ReportRepository<br/>live data and monthly snapshots"]
+        Reporter["Reporting Agent<br/>validated findings and recommendations"]
+
+        API --> Operations
+        API --> Workspace
+        API --> Reports
+        API --> Batch
+        API -->|"Analysis requests"| Analysis
+        Analysis --> Analyst
+        Analyst -->|"Server-scoped tool reads"| Evidence
+        Analyst -->|"Validated findings via orchestrator"| Reporter
+        Reports --> ReportStore
+        Evidence --> ReportStore
+    end
+
+    Browser -->|"Same-origin HTTP and analysis SSE"| API
+    Operations -->|"Customer import via SOAP client"| Legacy
+    Operations -->|"JDBC writes and PL/SQL premium calculation"| Oracle
+    Workspace -->|"Live rows and monthly summaries"| Oracle
+    ReportStore -->|"Read queries"| Oracle
+    Batch -->|"State changes, snapshots and refresh timestamps"| Oracle
+    Flyway -->|"Schema, premium package and batch tables"| Oracle
+    Analyst -->|"Spring AI native tools and structured output"| Cloudflare
+    Reporter -->|"Spring AI structured output"| Cloudflare
+    Launcher -.->|"Starts local application"| API
+    Launcher -.->|"Starts demo database"| Oracle
+    CI -.->|"Builds and tests"| Main
+    CI -.->|"SOAP integration tests"| Legacy
+    CI -.->|"Starts disposable test database"| Oracle
+    SoapUI -.->|"Checks live contract"| Legacy
 ```
 
-It prints `Customer 1001: Deniz Kaya`. Use `--legacy.soap.uri=<url>` to point the client at a different SOAP endpoint.
+## SOAP customer lookup and import
 
-## Local Oracle database
+Start the legacy service in a separate terminal. It needs neither Oracle nor Cloudflare credentials.
 
-Start Oracle Database Free from the repository root with Docker running.
-
-```sh
-docker compose up -d --wait
+```powershell
+mvn -B -ntp -pl legacy-soap-service -am package -DskipTests
+java -jar .\legacy-soap-service\target\legacy-soap-service-0.1.0-SNAPSHOT-exec.jar
 ```
 
-The local database listens on `127.0.0.1:1521` with the service name `FREEPDB1`. The application schema is `insurance`. Compose and Spring Boot share the local defaults for `ORACLE_PORT` and `ORACLE_APP_PASSWORD` (port `1521`, development password `InsuranceLocal1`). Set either variable in the environment of both commands to override it. Compose initializes the password when it creates the database volume.
+The [live WSDL](http://127.0.0.1:8081/ws/customers.wsdl) describes `GetCustomer` at `http://127.0.0.1:8081/ws`. Customer `1001` returns the fictional Deniz Kaya. An unknown customer returns a SOAP `Client` fault with `Customer not found`. Invalid or missing IDs return a validation fault.
 
-With the legacy SOAP service running, activate the `oracle` profile to connect and apply the versioned schema migrations before the customer lookup.
+Use **Müşteriler → Müşteri kaydı aktar** in the workspace or send `POST /api/customers/import/1001` to validate and persist the customer in Oracle. Repeat imports return the existing record. For a lookup without persistence, run the built main JAR with `--customer-id=1001`. Override the SOAP client’s endpoint with `--legacy.soap.uri=<url>`.
 
-```sh
-java -jar main-application/target/main-application-0.1.0-SNAPSHOT.jar --spring.profiles.active=oracle --customer-id=1001
+Import the [SoapUI Open Source project](soapui/legacy-customers-soapui-project.xml), set its `Endpoint` property if needed, then run **Customer SOAP contract**. The six cases cover the WSDL/XSD, the seeded response, unknown customer, two invalid IDs, and a missing ID. Set `SOAPUI_HOME` to the directory containing `bin` for command-line execution.
+
+```powershell
+& "$env:SOAPUI_HOME\bin\testrunner.bat" -r -j -f .\.local-run\soapui-results '-PEndpoint=http://127.0.0.1:8081/ws' .\soapui\legacy-customers-soapui-project.xml
 ```
 
-The schema links each quote to one vehicle or home, each policy to its originating quote, and each payment or claim to its policy. Use the [migration directory](main-application/src/main/resources/db/migration) for future schema and PL/SQL changes. The SOAP demo can also run independently of Oracle.
+## Insurance operations
 
-Run the Oracle integration tests while Compose is healthy.
+The workspace supports searching, sorting, and filtering records. For REST clients, use the following POST paths under `/api` and reuse the returned IDs. Read a single record with `GET /api/{resource}/{id}`. Creation returns HTTP 201 with a `Location` header. Dates use `YYYY-MM-DD`, and currencies use codes such as `TRY`.
 
-```sh
-mvn -pl main-application -am "-Dtest=OracleSchemaTest" "-Dsurefire.failIfNoSpecifiedTests=false" "-Doracle.tests=true" test
-```
-
-Use `docker compose stop` to stop the database and keep its data.
-
-## Calculate a premium
-
-With Oracle running and the application built, use the `oracle` profile and supply the rating inputs.
-
-```sh
-java -jar main-application/target/main-application-0.1.0-SNAPSHOT.jar --spring.profiles.active=oracle --premium=vehicle --insured-value=250000 --age-years=10 --previous-claims=2
-java -jar main-application/target/main-application-0.1.0-SNAPSHOT.jar --spring.profiles.active=oracle --premium=home --insured-value=1000000 --age-years=30 --location-risk=HIGH
-```
-
-These examples return annual premiums of `8437.50` and `5425.00` in the same currency as the insured value. Oracle applies these simplified rates.
-
-| Product | Base rate | Surcharges on the base premium |
-| --- | --- | --- |
-| Vehicle | 2.5% of insured value | 15% at 10 years or older, plus 10% per previous claim up to five claims |
-| Home | 0.35% of insured value | 20% at 30 years or older, plus 0%, 15%, or 35% for `LOW`, `MEDIUM`, or `HIGH` location risk |
-
-Use an insured value from `0.01` through `9999999999.99` and nonnegative whole numbers for age and claim count. Oracle rounds the premium to two decimal places, with a minimum of `0.01`.
-
-Run the focused integration tests with Oracle up.
-
-```sh
-mvn -pl main-application -am "-Dtest=PremiumCalculatorTest" "-Dsurefire.failIfNoSpecifiedTests=false" "-Doracle.tests=true" test
-```
-
-## Insurance operations API
-
-With Oracle running, start the built main application in server mode.
-
-```sh
-java -jar main-application/target/main-application-0.1.0-SNAPSHOT.jar --serve
-```
-
-The API listens on `http://127.0.0.1:8080/api` and uses the `oracle` profile. Send JSON bodies and use the returned IDs in subsequent requests.
-
-| POST path under `/api` | JSON fields |
+| POST path | JSON fields |
 | --- | --- |
 | `/customers` | `fullName`, optional `email` |
-| `/customers/import/{legacyId}` | No body. Start the legacy SOAP service and use `1001` to import the demo customer. Returns HTTP 200 with the customer on both first and repeated imports. |
+| `/customers/import/{legacyId}` | None |
 | `/customers/{id}/vehicles` | `vin`, `make`, `model` |
 | `/customers/{id}/homes` | `addressLine`, `city`, optional `postalCode` |
 | `/vehicles/{id}/quotes` | `insuredValue`, `ageYears`, `previousClaims`, `currencyCode` |
 | `/homes/{id}/quotes` | `insuredValue`, `ageYears`, `locationRisk` (`LOW`, `MEDIUM`, or `HIGH`), `currencyCode` |
-| `/quotes/{id}/accept` | `coverageStartOn`, `coverageEndOn`. Returns the issued policy. |
-| `/policies/{id}/cancel` | No body |
+| `/quotes/{id}/accept` | `coverageStartOn`, `coverageEndOn` |
+| `/policies/{id}/cancel` | None |
 | `/policies/{id}/payments` | `amount`, `dueOn` |
-| `/payments/{id}/pay` | No body |
+| `/payments/{id}/pay` | None |
 | `/policies/{id}/claims` | `incidentOn`, `reportedOn`, `claimedAmount` |
 | `/claims/{id}/decision` | `status` (`APPROVED` or `REJECTED`) |
 
-Read a record with `GET /api/{resource}/{id}`. Creation returns HTTP 201 and a `Location` header. Use dates in `YYYY-MM-DD` format and a three-letter currency code such as `TRY`.
+Quotes store their inputs and premium, and acceptance issues the policy in the same transaction. Scheduled payments cannot exceed the policy premium. Claim incidents must fall within coverage, with an exclusive coverage end date. Cancelled policies block new claims and payments and prevent collection of existing installments.
 
-Quotes start as `OFFERED` and store the rating inputs with the premium returned by Oracle. Accepting a quote creates an `ACTIVE` policy in the same transaction. Claims must have an incident date on or after the coverage start and before the coverage end. Scheduled payments may total up to the policy premium. Payments can be marked `PAID` from `PENDING` or `OVERDUE`. Policies can move to `CANCELLED`, which blocks new claims, new payments, and paying existing installments. An `EXPIRED` policy still accepts payment of existing installments and claims for covered incidents. Open claims can be decided once.
+### Oracle premium calculation
 
-Run the workflow tests with Oracle up.
+The Java service calls the Flyway-managed `insurance_premium` PL/SQL package. The simplified annual vehicle rate is 2.5% of insured value, with age and claim surcharges. The home rate is 0.35%, with age and location-risk surcharges. Both round to two decimals. Run these examples with Oracle available and `ORACLE_PORT` set to the published port.
 
-```sh
-mvn -pl main-application -am "-Dtest=InsuranceWorkflowTest" "-Dsurefire.failIfNoSpecifiedTests=false" "-Doracle.tests=true" test
+```powershell
+java -jar .\main-application\target\main-application-0.1.0-SNAPSHOT.jar --spring.profiles.active=oracle --premium=vehicle --insured-value=250000 --age-years=10 --previous-claims=2
+java -jar .\main-application\target\main-application-0.1.0-SNAPSHOT.jar --spring.profiles.active=oracle --premium=home --insured-value=1000000 --age-years=30 --location-risk=HIGH
 ```
 
-## Insurance batch jobs
+The examples return `8437.50` and `5425.00` in the insured value’s currency.
 
-With Oracle running, use the built main application to launch one job at a time.
+### Spring Batch
 
-```sh
-java -jar main-application/target/main-application-0.1.0-SNAPSHOT.jar --batch-job=policy-expiration --as-of=2026-12-14
-java -jar main-application/target/main-application-0.1.0-SNAPSHOT.jar --batch-job=overdue-payments --as-of=2026-12-14
-java -jar main-application/target/main-application-0.1.0-SNAPSHOT.jar --batch-job=monthly-summary --month=2026-11
-```
+Run jobs from **Raporlar** in the workspace or use the CLI with Oracle available. Each run records Spring Batch execution history in Oracle.
 
-| Job | Oracle result |
+| CLI options | Effect |
 | --- | --- |
-| Policy expiration | Marks active policies `EXPIRED` when their coverage end date is on or before the supplied date. Records active policies ending in the following 30 days in `POLICY_EXPIRATION_CANDIDATE`, once per policy and end date. |
-| Overdue payments | Marks unpaid pending payments `OVERDUE` when due before the supplied date. Cancelled policies are skipped. |
-| Monthly summary | Rebuilds the selected month in `MONTHLY_INSURANCE_SUMMARY` by product and currency. Measures issued policies and their premiums, scheduled and received payments, and reported claims. |
+| `--batch-job=policy-expiration --as-of=2026-12-14` | Expires eligible policies and records upcoming expirations within 30 days. |
+| `--batch-job=overdue-payments --as-of=2026-12-14` | Marks unpaid pending installments overdue for eligible policies. |
+| `--batch-job=monthly-summary --month=2026-11` | Rebuilds the selected month by product and currency and records the refresh time. |
 
-Expiration candidate rows are detection history. For a current list, join to `POLICY` and filter to `ACTIVE` policies whose current coverage end date matches the recorded date and falls in the requested window. Monthly totals follow policy issue time, payment due date or receipt time, and claim report date. Timestamp boundaries use UTC. Each invocation records a Spring Batch execution in Oracle. Reruns leave already-applied status transitions alone and replace the selected month's summary.
+Append the options to `java -jar .\main-application\target\main-application-0.1.0-SNAPSHOT.jar`. Adjust the example dates to the data you want to process. Run batch and seed integration tests on a disposable database.
 
-Run the batch integration tests on a separate Oracle instance because the aging jobs update existing records. In PowerShell, run the following from the repository root.
+### Excel and PDF reports
 
-```powershell
-$env:ORACLE_PORT = '1522'
-docker compose -p insurance-operations-phase5-tests up -d --wait
-mvn -pl main-application -am "-Dtest=InsuranceBatchTest" "-Dsurefire.failIfNoSpecifiedTests=false" "-Dbatch.tests=true" test
-docker compose -p insurance-operations-phase5-tests stop
-Remove-Item Env:ORACLE_PORT
-```
+Use **Raporlar** in the workspace, or request `GET /api/reports/operations.xlsx` or `GET /api/reports/operations.pdf`. Pass inclusive `from` and `to` dates, optional `product=VEHICLE` or `product=HOME`, and `detail=SUMMARY` or `detail=DETAILED` (the default). For example, [download a November 2026 PDF summary](http://127.0.0.1:8080/api/reports/operations.pdf?from=2026-11-01&to=2026-11-30&detail=SUMMARY) from the running demo. Use the range printed by your seed for matching data.
 
-## Excel and PDF reports
+Live totals group currencies separately. Policies and premiums use issuance dates, claims use report dates, and payments use due and receipt dates separately. Timestamp-based totals use UTC days. The monthly section shows stored snapshots for whole months in the requested range, with their last successful refresh in Istanbul time. Older snapshots show `Bilinmiyor` until rebuilt.
 
-Run Oracle and start the main application with `--serve`. Download an operations report with inclusive `from` and `to` dates in `YYYY-MM-DD` format. Omit `product` to include both products, or use `VEHICLE` or `HOME`. Use `detail=SUMMARY` for currency totals and monthly summaries. The default `detail=DETAILED` also includes individual policies, payments and claims with customer names.
+Summary exports aggregate in Oracle without fetching customer-level rows. Detailed exports include customer names. Each export section is capped at 10,000 rows, with HTTP 400 on overflow. The app allows two concurrent exports and returns HTTP 503 when both slots are occupied. Excel uses typed cells where exact representation is possible.
 
-```powershell
-curl.exe --fail "http://127.0.0.1:8080/api/reports/operations.xlsx?from=2026-11-01&to=2026-11-30" --output operations.xlsx
-curl.exe --fail "http://127.0.0.1:8080/api/reports/operations.pdf?from=2026-11-01&to=2026-11-30&product=VEHICLE&detail=SUMMARY" --output operations.pdf
-```
+## Optional AI analysis
 
-- Policies use the issue date in UTC and include their quoted premiums. Claims use the report date.
-- A payment is included if its due date or its receipt date in UTC falls in the range. Due and received totals use their respective dates, and all totals are grouped by currency.
-- The monthly section reads Spring Batch summaries for complete months in the range. Run `monthly-summary` for those months to create or refresh the snapshots.
-- A range with no data returns a valid download. Invalid filters return HTTP 400. Narrow the range or filter by product if a section exceeds 10,000 rows.
-- Excel uses native date and number cells. Dates before 1900 and values beyond Excel's 15-digit numeric precision are shown as text to preserve their value.
+Open [Akıllı Analiz Merkezi](http://127.0.0.1:8080/#analysis) for portfolio, payments, claims, renewals, and monthly-performance analysis. Choose a preset or enter a Turkish question and select a date range of up to 366 days. The orchestrator converts questions to controlled concepts locally. The Operations Analysis Agent uses allowlisted read-only tools with server-controlled filters. The Reporting Agent ranks validated findings and recommendations. Java computes comparison values using Oracle evidence and returns progress and results through SSE.
 
-Run the content tests with an isolated Oracle database.
+Monthly results identify the stored snapshot’s refresh time separately from the analysis date. Refresh summaries for the selected months if live records have changed. Portfolio in-force counts use the analysis date and the selected issuance window. Outcomes depend on the scope, data, and provider response.
 
-```powershell
-mvn -pl main-application -am "-Dtest=InsuranceReportTest" "-Dsurefire.failIfNoSpecifiedTests=false" "-Doracle.tests=true" test
-```
-
-## Generate demo data
-
-Use a separate Compose project for demonstrations. From the repository root in PowerShell, with the application built:
-
-```powershell
-$env:ORACLE_PORT = '1524'
-docker compose -p mu-sigorta-demo up -d --wait
-java -jar main-application/target/main-application-0.1.0-SNAPSHOT.jar --demo-data --as-of=2026-12-14
-java -jar main-application/target/main-application-0.1.0-SNAPSHOT.jar --serve
-```
-
-The command inserts 300 fictional customers, 300 vehicles, 200 homes, 560 quotes, 500 policies, 1,000 payments, and 140 claims, all in TRY where applicable. It generates fictional Turkish names and addresses, name-based `example.com` emails, and synthetic 17-character VINs. Demo policy numbers retain the reserved `DEMO-V1` storage prefix and display as `ARC` for vehicles and `KNT` for homes, followed by the UTC issue year and the original sequence. Quotes, payments, and claims display `TKL`, `ODM`, and `HSR` references. Policy issue dates cover the 12 complete months before the as-of date. Omit `--as-of` to use today's date in Istanbul.
-
-The v2 demo uses the separate Compose project above and refuses to seed a database marked with the original demo dataset. The original database and any operational rows can remain in place. Demo premiums use the existing simplified PL/SQL rules. The seed calibrates vehicle values and home rebuilding and contents limits against public [Turkish kasko examples](https://www.sigortam.net/sifir-arac-kasko-fiyatlari) and [home insurance examples](https://www.aksigorta.com.tr/urunler/bireysel-urunler/evim/konut-sigortasi).
-
-Use the printed date range in the Excel and PDF download URLs. The command runs Spring Batch's monthly summary job for each month in the range. Reruns use the original dataset date and refresh the derived summaries without reinserting customers or policies. The insert transaction is all-or-nothing. If the batch refresh is interrupted, rerun the same command to complete it.
-
-Run `InsuranceDemoDataTest` against an unseeded isolated Oracle database with `-Ddemo.tests=true`. Stop the demo database with `docker compose -p mu-sigorta-demo stop` when finished.
-
-## Open the operations workspace
-
-From the repository root in PowerShell, build with Java 17 and Maven.
-
-```powershell
-mvn verify
-$env:ORACLE_PORT = '1524'
-docker compose -p mu-sigorta-demo up -d --wait
-java -jar main-application/target/main-application-0.1.0-SNAPSHOT.jar --demo-data
-java -jar main-application/target/main-application-0.1.0-SNAPSHOT.jar --serve
-```
-
-Open [MU Sigorta](http://127.0.0.1:8080). The dashboard reads the connected Oracle portfolio. Use Customers to add or import people, Vehicles and homes to start quotes from assets, and Policies to schedule payments or file claims. Reports contains the Excel and PDF downloads and the manual batch controls. Run the legacy SOAP service in a separate terminal if you plan to import a customer.
-
-The workspace uses HTML, CSS, and JavaScript served by Spring Boot. The interface and export labels are in Turkish. The API continues to use the same English field names and enum values. Tables use server-side search, filters, sorting, and pagination. The main server binds to loopback by default. Use `--server.port=8082` if port 8080 is already in use.
-
-The layout draws on [Apple's sidebar and table guidance](https://developer.apple.com/design/human-interface-guidelines/sidebars), [Republic Bank's activity filters and export workflows](https://business.republicbank.com/guide/), and [Guidewire ClaimCenter's operations workspace](https://success.guidewire.com/rs/guidewire/images/brochure-guidewire-claimcenter.pdf#page=3).
-
-## Optional insurance analysis
-
-The application uses Java 17, Spring Boot 4.2.0, and Spring AI 2.1.0. The Cloudflare Workers AI default is `@cf/google/gemma-4-26b-a4b-it`. Cloudflare documents its four billion active parameters, native tool calling, and structured output, and Google lists Turkish support. The application uses OpenAI-compatible Chat Completions. [Cloudflare model](https://developers.cloudflare.com/workers-ai/models/gemma-4-26b-a4b-it/), [Cloudflare announcement](https://developers.cloudflare.com/changelog/post/2026-04-04-gemma-4-26b-a4b-workers-ai/), [Google language support](https://docs.cloud.google.com/gemini/platform/models/google-models).
-
-1. The orchestrator validates the date and product filters. It converts the question to a fixed set of Turkish insurance concepts locally. The original question and customer records stay in the application.
-2. The Operations Analysis Agent selects from five Spring AI tools using native Chat Completions tool calls. Each preset advertises one tool and requests it by its exact function name. A mismatched preset response can use the shared retry for one correction before any tool runs. Free-form questions can select up to three distinct tools. Portfolio reads policy issuance, written premiums and currently in-force coverage. Payments reads due installments, receipts and current collectible arrears. Claims reads reported amounts and open counts. Renewals reads active policies approaching coverage end. Monthly performance reads the existing Spring Batch snapshots. All five accept optional exact echoes of `from`, `to`, `product`, and `asOf`. The server validates the echoes and queries Oracle with its original scope.
-3. The analysis agent selects evidence and comparison IDs in a dedicated JSON-mode call. Java offers product comparisons within the same source, period, metric and currency. Monthly series also offer adjacent periods and the first-to-last comparison for the same product, metric and currency. The server validates the selected IDs and computes differences from the Oracle evidence before passing findings to the reporting agent.
-4. The Reporting Agent uses a separate JSON-mode call to rank findings and pick numbered recommendations. The server offers each recommendation only for findings that satisfy its eligibility rule. It validates returned IDs and includes the associated findings in the Turkish report. The browser displays actual step events and the result.
-
-AI is disabled by default. The rest of the workspace works without credentials. Start Oracle and seed the demo as shown above. Configure these server-side environment variables in the terminal that starts the app. [Example environment file](analysis.env.example).
+Analysis is off by default. For the Windows launcher, copy [analysis.env.example](analysis.env.example) to `analysis.env`, use one unquoted `KEY=value` per line, and restart the app. The file supplies the complete AI configuration when present. Without it, the launcher uses environment variables from the current session. Manual Java launches read the process environment.
 
 | Variable | Purpose |
 | --- | --- |
 | `INSURANCE_AI_ENABLED` | Set to `true` to enable analysis. |
 | `CLOUDFLARE_ACCOUNT_ID` | Cloudflare account ID. |
-| `CLOUDFLARE_API_TOKEN` | Server-side Cloudflare token with Workers AI access for the account. |
-| `CLOUDFLARE_AI_MODEL` | Optional model override. Use a Workers AI Chat Completions model that supports native tool calls, Turkish, and JSON output. Set it explicitly to `@cf/google/gemma-4-26b-a4b-it` if your shell already exports a different model. |
+| `CLOUDFLARE_API_TOKEN` | Server-side token with Workers AI access. |
+| `CLOUDFLARE_AI_MODEL` | Optional model override. Default `@cf/google/gemma-4-26b-a4b-it`. |
+
+<details>
+<summary>Save credentials from an existing PowerShell session without displaying them</summary>
+
+Run from the repository root. This creates a new ignored file and preserves an existing configuration.
 
 ```powershell
-$env:ORACLE_PORT = '1524'
-docker compose -p mu-sigorta-demo up -d --wait
-mvn -B -ntp -pl main-application -am package -DskipTests
-$env:INSURANCE_AI_ENABLED = 'true'
-# Run in the PowerShell session that already has CLOUDFLARE_ACCOUNT_ID and CLOUDFLARE_API_TOKEN.
-java -jar main-application/target/main-application-0.1.0-SNAPSHOT.jar --serve
+git check-ignore -q -- analysis.env
+if ($LASTEXITCODE -ne 0) { throw 'analysis.env must be ignored by Git.' }
+if ($env:CLOUDFLARE_ACCOUNT_ID -notmatch '\A[0-9a-fA-F]{32}\z' -or
+    [string]::IsNullOrWhiteSpace($env:CLOUDFLARE_API_TOKEN) -or
+    $env:CLOUDFLARE_API_TOKEN -match '\s') { throw 'Set the Cloudflare credentials in this session first.' }
+$file = Join-Path (Get-Location).Path 'analysis.env'
+$stream = [IO.File]::Open($file, [IO.FileMode]::CreateNew, [IO.FileAccess]::Write, [IO.FileShare]::None)
+try {
+    $writer = [IO.StreamWriter]::new($stream)
+    try {
+        $writer.WriteLine('INSURANCE_AI_ENABLED=true')
+        $writer.WriteLine('CLOUDFLARE_ACCOUNT_ID=' + $env:CLOUDFLARE_ACCOUNT_ID)
+        $writer.WriteLine('CLOUDFLARE_API_TOKEN=' + $env:CLOUDFLARE_API_TOKEN)
+    } finally { $writer.Dispose() }
+} finally { $stream.Dispose() }
 ```
 
-Open [Akıllı Analiz Merkezi](http://127.0.0.1:8080/#analysis). Run the app on a free port if another instance is already using 8080. Choose a preset or enter an aggregate question, then set the date and product filters. Completed reports show validated KPIs, comparisons, priorities and linked findings. Execution details are available in a collapsed disclosure. Questions are interpreted as insurance concepts. Specify exact dates in the filters. Date ranges are inclusive and limited to 366 days. Issuance and receipt timestamps use UTC days. Current arrears and renewal eligibility are evaluated at execution time in Istanbul. Monthly comparisons require full months and existing batch summaries.
+</details>
 
-Portfolio KPIs use all issued policies in the selected window and product filter, regardless of which findings the agents highlight. In-force counts are the subset active on the analysis date. Counts and written premiums are grouped by currency, and the policy and premium comparisons use the same scoped Oracle values.
+## Local security and limitations
 
-Tool selection, findings, and reporting have attempt limits of 20, 28, and 25 seconds respectively, within an 85-second analysis budget. Both agents share one retry for eligible transient failures such as HTTP 429 or 5xx. Inference timeouts end the request without sending the same prompt again. The Gemma configuration requests no thinking and caps completions at 512 tokens. Qwen3.8-27B and GPT-OSS overrides use low reasoning effort and the 1,400-token cap.
+Both HTTP services and the Compose Oracle port bind to IPv4 loopback by default. The demo has no authentication or per-user permissions. Any process with local access can administer records, trigger jobs, and download detailed exports. Keep it on loopback and use synthetic data. The premium model is for demonstration.
 
-Presets with data normally need three provider calls, including one native tool selection and two structured agent responses. Compact evidence rows keep the original values, currencies and periods. The application rejects evidence sets over 240 rows or 24 KiB of compact JSON and suggests a narrower date range through its data-error state.
+`analysis.env` stores plaintext credentials. Git ignores that file, its suffixed backups, and local logs and build outputs. Verify the rule with `git check-ignore -v -- analysis.env .local-run/application.out.log`. Cloudflare receives controlled concepts, scope, and aggregate evidence. Raw questions and customer records stay in the application. Provider diagnostics log timing, status, and response shape.
 
-The tests use Oracle fixtures, mocked model responses and a loopback OpenAI-compatible HTTP server. To opt into the separate live provider smoke test with your own credentials:
+## Tests and continuous integration
+
+Run `mvn -B -ntp verify` from the root for the default Maven suite. For the complete Oracle, batch, and demo-data suite, use an unseeded disposable Oracle database. Run each command below only after the preceding one succeeds.
 
 ```powershell
-$env:INSURANCE_AI_LIVE_TEST = 'true'
-mvn -pl main-application -am "-Dtest=AnalysisProviderTest#liveCloudflareCompletesBothAgentTurnsWithASyntheticAggregate" "-Dsurefire.failIfNoSpecifiedTests=false" test
-Remove-Item Env:INSURANCE_AI_LIVE_TEST
+$testProject = 'insurance-test-' + [Guid]::NewGuid().ToString('N').Substring(0, 8)
+$env:ORACLE_PORT = '1525'
+$env:INSURANCE_AI_LIVE_TEST = 'false'
+docker compose -p $testProject up -d --wait oracle
+mvn -B -ntp verify '-Doracle.tests=true' '-Dbatch.tests=true' '-Ddemo.tests=true'
 ```
 
-The live smoke test can incur provider usage and sends a synthetic aggregate. Production analysis sends aggregate insurance indicators and normalized question concepts to the configured Cloudflare account. Keep the token in the server environment.
+For the mocked evaluation, seed that disposable database with the built JAR and run the separate test. Clean up the temporary Compose project afterward, including when verification fails.
 
-The live Qwen3.8-27B smoke test passed on 14 December 2026 with one test, zero failures, zero errors, and zero skips in 38.55 seconds. It exercised both agents and native tool calling with a synthetic aggregate. To verify all five presets through the running application, start it against the demo database with AI enabled and run the following in another PowerShell session. Each preset needs data in its default window, including complete monthly batch summaries and active policies due for renewal within 30 days. The script reports the status and elapsed time per preset and can incur provider usage.
+```powershell
+java -jar .\main-application\target\main-application-0.1.0-SNAPSHOT.jar --demo-data
+powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File .\scripts\Test-AnalysisEvaluation.ps1 -OraclePort 1525
+docker compose -p $testProject down --volumes
+```
+
+The evaluation script needs `mvn.cmd` on PATH or an explicit `-Maven 'C:\path\to\mvn.cmd'` argument. Set `JAVA_HOME` to the Java 17 JDK if Maven cannot find it.
+
+[Maven CI](.github/workflows/ci.yml) runs on pushes to `main` and pull requests targeting `main`. It uses Java 17 on Ubuntu with Maven caching, runs both builds and tests against a fresh Oracle Compose project, and removes the test volume at the end. It runs the mocked evaluation separately and leaves live Cloudflare checks disabled. Test failures fail the job. Available Surefire reports are uploaded as `maven-test-reports`, including after a failure.
+
+### Recorded verification
+
+| Check | Result |
+| --- | --- |
+| Local Maven suite with Oracle, batch, and demo flags | 115 tests, 0 failures, 0 errors, 2 skips. The mocked evaluation ran separately and the live provider test was opt-in. |
+| Local HTTP smoke | Both loopback listeners, SOAP customer import, Oracle dashboard and monthly refresh times verified. Summary and detailed Excel and PDF downloads all returned HTTP 200. |
+| SoapUI Open Source 5.10.1 | 6/6 cases passed on the default and overridden endpoints. |
+| Mocked Turkish evaluation against Oracle | 30/30 cases passed. |
+| Last reported live Gemma 4 verification | All five presets passed, averaging 3.12 seconds in that run. The separate 30-query evaluation passed 30/30. |
+| GitHub Actions | Workflow lint and local equivalents passed. The first hosted run is pending. |
+
+The [Turkish evaluation set](scripts/analysis-evaluation.json) has five cases per analysis domain and five rejection cases. Both recorded evaluations met intent 30/30, tool selection 25/25, numerical accuracy 25/25, relevance 25/25, and appropriate rejection 5/5. Relevance checks the requested metric and supporting evidence. These scores describe this dataset and configuration. They do not measure general accuracy on arbitrary questions.
+
+To repeat live checks, start an AI-enabled app with a seeded database and current monthly and renewal data. The two commands can incur provider usage.
 
 ```powershell
 powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File .\scripts\Test-LiveAnalysis.ps1
-```
-
-Add `-PortfolioOnly` to send just the portfolio preset and require a same-period comparison across vehicle and home. Use a demo period that contains both products.
-
-The observed Gemma run before the named-tool fix passed four of five presets. Payments passed in 4.49 s, claims in 3.63 s, renewals in 4.11 s, and monthly performance in 5.94 s. Portfolio returned `INVALID_RESPONSE` in 1.57 s after a `TOOL_NOT_ALLOWED` rejection on the first selection call with HTTP 200. That diagnostic did not record the returned tool name or type. These figures describe the earlier live run.
-
-The latest reported live Gemma 4 verification passed all five presets after the portfolio comparison fix. Portfolio took 2.65 s, payments 3.43 s, claims 2.59 s, renewals 4.60 s, and monthly performance 2.32 s. The average was 3.12 s. These timings were measured before the presentation refinement.
-
-Provider failure warnings report the phase, attempt number, HTTP status if received, exception and cause types, request body size in bytes if known, call duration and timeout. Enable `--logging.level.com.insuranceops.main.analysis.AnalysisModel=DEBUG` to see the same transport timings for successful calls. Compare tool selection, findings and reporting durations before adjusting limits. These diagnostics omit payloads, headers and exception messages.
-
-If a provider reply is rejected, look for an `Analysis rejected` warning with the phase, attempt number, validation reason, finish category, native tool-call count, and content length. An `Analysis tool arguments rejected` warning adds the argument shape, recognized field names, and JSON types. Other field names are redacted because they may contain personal data. Neither warning prints argument values, model text, credentials, or reasoning. The live test assertion also lists the execution stages reached.
-
-### Natural-language evaluation
-
-The [30-query Turkish evaluation set](scripts/analysis-evaluation.json) is separate from the application prompts. It contains five cases each for portfolio, payments, claims, renewals, and monthly performance. These cover natural phrasing, synonyms, common spelling mistakes, and short or informal questions. Five additional cases test rejection of ambiguous, out-of-domain, and restricted requests.
-
-```powershell
-# Automated routing, validation and Oracle checks with a scripted model
-powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File .\scripts\Test-AnalysisEvaluation.ps1 -OraclePort 1524
-# Actual LLM evaluation against the running AI-enabled application
 powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File .\scripts\Test-AnalysisEvaluation.ps1 -Live -Port 8080 -OraclePort 1524
 ```
 
-Pass `-Maven 'C:\path\to\mvn.cmd'` if Maven is not on PATH or in the local wrapper cache. The application and evaluator must use the same seeded Oracle demo database with recent monthly summaries and renewal data. The script reports each case by ID and exits unsuccessfully if any case misses its checks.
-
-The final live evaluation used Cloudflare Workers AI with `@cf/google/gemma-4-26b-a4b-it` and completed with `BUILD SUCCESS`. The single evaluation test executed all 30 cases with zero test failures, errors, or skips. The separate automated evaluation used scripted model replies and real Oracle data to verify routing, validation, and numerical grounding.
-
-| Check | Final live Gemma 4 | Automated with scripted model replies |
-| --- | ---: | ---: |
-| Overall | 30/30 | 30/30 |
-| Intent gate | 30/30 | 30/30 |
-| Tool selection | 25/25 | 25/25 |
-| Numerical accuracy | 25/25 | 25/25 |
-| Relevance | 25/25 | 25/25 |
-| Appropriate rejection | 5/5 | 5/5 |
-
-The earlier live baseline passed 9/30 cases before the language fixes. The final score applies to this fixed dataset, model, and demo database. It does not estimate performance on arbitrary questions or guarantee repeatability across provider runs. Each case supplies its own date and product filters. Relevance checks the requested metric, comparison, and links to supporting findings. It does not grade prose quality. Numerical checks reconcile returned evidence and differences against Oracle. An incomplete result receives no numerical or relevance credit.
+Use `-PortfolioOnly` on the preset script to check the vehicle-versus-home comparison on its own.

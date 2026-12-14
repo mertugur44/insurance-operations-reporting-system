@@ -104,11 +104,12 @@ class WorkspaceRepository {
     List<Map<String, Object>> summaries(LocalDate start, LocalDate end, String product) {
         String filter = product.isEmpty() ? "" : " AND product_type = :product";
         var query = jdbc.sql("""
-                SELECT TO_CHAR(month_start, 'YYYY-MM') AS month_key, product_type, currency_code, policy_count,
-                       premium_total, payment_due_total, payment_paid_total, claim_count, claim_total
-                FROM monthly_insurance_summary
-                WHERE month_start >= :startDate AND month_start < :endDate
-                """ + filter + " ORDER BY month_start DESC, product_type, currency_code")
+                SELECT TO_CHAR(s.month_start, 'YYYY-MM') AS month_key, product_type, currency_code, policy_count,
+                       premium_total, payment_due_total, payment_paid_total, claim_count, claim_total,
+                       TO_CHAR(r.refreshed_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SSTZH:TZM') AS refreshed_at
+                FROM monthly_insurance_summary s LEFT JOIN monthly_summary_refresh r ON r.month_start = s.month_start
+                WHERE s.month_start >= :startDate AND s.month_start < :endDate
+                """ + filter + " ORDER BY s.month_start DESC, product_type, currency_code")
                 .param("startDate", start).param("endDate", end);
         if (!product.isEmpty()) {
             query.param("product", product);

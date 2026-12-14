@@ -1,4 +1,4 @@
-import {data, date, escape, formError, money, monthLabel, number, request, title, today, workspacePath} from './workspace-api.js';
+import {data, date, escape, formError, money, monthLabel, number, refreshTime, request, title, today, workspacePath} from './workspace-api.js';
 import {availableActions, showRecord, workflow} from './workflows.js';
 import {renderAnalysis} from './analysis.js';
 
@@ -408,11 +408,13 @@ function renderReports(signal) {
         try {
             const rows = await data(workspacePath('monthly', params), undefined, {signal});
             if (signal.aborted || currentRevision !== revision) return;
-            target.innerHTML = rows.length ? renderTable(rows, [
+            target.innerHTML = rows.length ? '<p class="subtitle">Aylık özetler son başarılı toplu işlemin verilerini gösterir. Yenileme saatleri Türkiye saatidir.</p>'
+                + renderTable(rows.map(row => ({...row, REFRESHED_AT: refreshTime(row.REFRESHED_AT)})), [
                 ['MONTH_KEY', 'Ay', 'month'], ['PRODUCT_TYPE', 'Ürün', 'product'], ['CURRENCY_CODE', 'Para birimi'],
                 ['POLICY_COUNT', 'Poliçeler', 'count'], ['PREMIUM_TOTAL', 'Yazılan prim', 'money'],
                 ['PAYMENT_DUE_TOTAL', 'Vadesi gelen', 'money'], ['PAYMENT_PAID_TOTAL', 'Tahsilat', 'money'],
-                ['CLAIM_COUNT', 'Hasar Dosyaları', 'count'], ['CLAIM_TOTAL', 'Talep tutarı', 'money']
+                ['CLAIM_COUNT', 'Hasar Dosyaları', 'count'], ['CLAIM_TOTAL', 'Talep tutarı', 'money'],
+                ['REFRESHED_AT', 'Son yenileme']
             ]) : '<p class="state">Eşleşen aylık özet yok. Tam bir ay seçin veya aylık özet işlemini çalıştırın.</p>';
         } catch (error) {
             if (!signal.aborted && currentRevision === revision) errorState(target, error, preview);

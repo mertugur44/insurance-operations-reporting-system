@@ -1,0 +1,380 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<con:soapui-project xmlns:con="http://eviware.com/soapui/config"
+                   xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+                   id="74eed9bb-cdbd-4a85-9f05-000000000001" name="Legacy Customer SOAP" soapui-version="5.10.1">
+  <con:interface xsi:type="con:WsdlInterface" name="CustomersSoap11" soapVersion="1_1"
+                 bindingName="{urn:insuranceops:legacy:customers:v1}CustomersSoap11"
+                 definition="http://127.0.0.1:8081/ws/customers.wsdl">
+    <con:endpoints><con:endpoint>${#Project#Endpoint}</con:endpoint></con:endpoints>
+    <con:operation name="GetCustomer" bindingOperationName="GetCustomer" action="" type="Request-Response"/>
+    <con:definitionCache rootPart="http://127.0.0.1:8081/ws/customers.wsdl">
+      <con:part>
+        <con:url>http://127.0.0.1:8081/ws/customers.wsdl</con:url>
+        <con:content>
+          <wsdl:definitions xmlns:wsdl="http://schemas.xmlsoap.org/wsdl/" xmlns:sch="urn:insuranceops:legacy:customers:v1" xmlns:soap="http://schemas.xmlsoap.org/wsdl/soap/" xmlns:tns="urn:insuranceops:legacy:customers:v1" targetNamespace="urn:insuranceops:legacy:customers:v1">
+            <wsdl:types>
+              <xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema" elementFormDefault="qualified" targetNamespace="urn:insuranceops:legacy:customers:v1">
+              <xs:simpleType name="CustomerId">
+                  <xs:restriction base="xs:long">
+                      <xs:minInclusive value="1"/>
+                  </xs:restriction>
+              </xs:simpleType>
+
+              <xs:simpleType name="FullName">
+                  <xs:restriction base="xs:token">
+                      <xs:minLength value="1"/>
+                  </xs:restriction>
+              </xs:simpleType>
+
+              <xs:element name="GetCustomerRequest">
+                  <xs:complexType>
+                      <xs:sequence>
+                          <xs:element name="customerId" type="tns:CustomerId"/>
+                      </xs:sequence>
+                  </xs:complexType>
+              </xs:element>
+
+              <xs:element name="GetCustomerResponse">
+                  <xs:complexType>
+                      <xs:sequence>
+                          <xs:element name="customerId" type="tns:CustomerId"/>
+                          <xs:element name="fullName" type="tns:FullName"/>
+                      </xs:sequence>
+                  </xs:complexType>
+              </xs:element>
+          </xs:schema>
+            </wsdl:types>
+            <wsdl:message name="GetCustomerResponse">
+              <wsdl:part element="tns:GetCustomerResponse" name="GetCustomerResponse">
+              </wsdl:part>
+            </wsdl:message>
+            <wsdl:message name="GetCustomerRequest">
+              <wsdl:part element="tns:GetCustomerRequest" name="GetCustomerRequest">
+              </wsdl:part>
+            </wsdl:message>
+            <wsdl:portType name="Customers">
+              <wsdl:operation name="GetCustomer">
+                <wsdl:input message="tns:GetCustomerRequest" name="GetCustomerRequest">
+              </wsdl:input>
+                <wsdl:output message="tns:GetCustomerResponse" name="GetCustomerResponse">
+              </wsdl:output>
+              </wsdl:operation>
+            </wsdl:portType>
+            <wsdl:binding name="CustomersSoap11" type="tns:Customers">
+              <soap:binding style="document" transport="http://schemas.xmlsoap.org/soap/http"/>
+              <wsdl:operation name="GetCustomer">
+                <soap:operation soapAction=""/>
+                <wsdl:input name="GetCustomerRequest">
+                  <soap:body use="literal"/>
+                </wsdl:input>
+                <wsdl:output name="GetCustomerResponse">
+                  <soap:body use="literal"/>
+                </wsdl:output>
+              </wsdl:operation>
+            </wsdl:binding>
+            <wsdl:service name="CustomersService">
+              <wsdl:port binding="tns:CustomersSoap11" name="CustomersSoap11">
+                <soap:address location="http://127.0.0.1:8081/ws"/>
+              </wsdl:port>
+            </wsdl:service>
+          </wsdl:definitions>
+        </con:content>
+        <con:type>http://schemas.xmlsoap.org/wsdl/</con:type>
+      </con:part>
+    </con:definitionCache>
+  </con:interface>
+  <con:testSuite id="74eed9bb-cdbd-4a85-9f05-000000000002" name="Customer SOAP contract">
+    <con:runType>SEQUENTIAL</con:runType>
+    <con:testCase id="74eed9bb-cdbd-4a85-9f05-000000000003" name="Published WSDL and XSD" failOnError="true" failTestCaseOnErrors="true">
+      <con:testStep type="groovy" id="74eed9bb-cdbd-4a85-9f05-000000000004" name="Validate the live WSDL and schema">
+        <con:config>
+          <script><![CDATA[import javax.wsdl.factory.WSDLFactory
+import javax.xml.XMLConstants
+import javax.xml.namespace.QName
+import javax.xml.parsers.DocumentBuilderFactory
+import javax.xml.transform.dom.DOMSource
+import javax.xml.validation.SchemaFactory
+
+def endpoint = context.expand('${#Project#Endpoint}').replaceFirst('/+$', '')
+def url = new URL(endpoint + '/customers.wsdl')
+def connection = url.openConnection()
+connection.connectTimeout = 5000
+connection.readTimeout = 5000
+connection.instanceFollowRedirects = false
+assert connection.responseCode == 200 : 'WSDL did not return HTTP 200'
+
+def parser = DocumentBuilderFactory.newDefaultInstance()
+parser.namespaceAware = true
+parser.setFeature('http://apache.org/xml/features/disallow-doctype-decl', true)
+def document
+try {
+    connection.inputStream.withCloseable { document = parser.newDocumentBuilder().parse(it) }
+} finally {
+    connection.disconnect()
+}
+
+def reader = WSDLFactory.newInstance().newWSDLReader()
+reader.setFeature('javax.wsdl.verbose', false)
+reader.setFeature('javax.wsdl.importDocuments', false)
+def definition = reader.readWSDL(url.toExternalForm(), document)
+def namespace = 'urn:insuranceops:legacy:customers:v1'
+assert definition.targetNamespace == namespace
+
+def binding = definition.getBinding(new QName(namespace, 'CustomersSoap11'))
+assert binding.getBindingOperation('GetCustomer', null, null) != null
+def service = definition.getService(new QName(namespace, 'CustomersService'))
+def port = service.getPort('CustomersSoap11')
+assert port.binding.QName == binding.QName
+assert port.extensibilityElements.find { it.elementType.localPart == 'address' }?.locationURI == endpoint
+
+def schemas = document.getElementsByTagNameNS(XMLConstants.W3C_XML_SCHEMA_NS_URI, 'schema')
+assert schemas.length == 1
+def schemaFactory = SchemaFactory.newDefaultInstance()
+schemaFactory.setProperty(XMLConstants.ACCESS_EXTERNAL_DTD, '')
+schemaFactory.setProperty(XMLConstants.ACCESS_EXTERNAL_SCHEMA, '')
+def validator = schemaFactory.newSchema(new DOMSource(schemas.item(0))).newValidator()
+['<GetCustomerRequest xmlns="' + namespace + '"><customerId>1001</customerId></GetCustomerRequest>',
+ '<GetCustomerResponse xmlns="' + namespace + '"><customerId>1001</customerId><fullName>Deniz Kaya</fullName></GetCustomerResponse>'].each { payload ->
+    validator.validate(new javax.xml.transform.stream.StreamSource(new StringReader(payload)))
+}
+log.info('Live WSDL binding and embedded request/response schema verified.')]]></script>
+        </con:config>
+      </con:testStep>
+    </con:testCase>
+    <con:testCase id="74eed9bb-cdbd-4a85-9f05-000000000010" name="Seeded customer" failOnError="true" failTestCaseOnErrors="true">
+      <con:testStep type="request" name="GetCustomer" id="74eed9bb-cdbd-4a85-9f05-000000000020">
+        <con:config xsi:type="con:RequestStep">
+          <con:interface>CustomersSoap11</con:interface>
+          <con:operation>GetCustomer</con:operation>
+          <con:request name="GetCustomer" timeout="5000">
+            <con:encoding>UTF-8</con:encoding>
+            <con:endpoint>${#Project#Endpoint}</con:endpoint>
+            <con:request><![CDATA[<soap:Envelope xmlns:soap="http://schemas.xmlsoap.org/soap/envelope/" xmlns:c="urn:insuranceops:legacy:customers:v1">
+  <soap:Body>
+    <c:GetCustomerRequest><c:customerId>1001</c:customerId></c:GetCustomerRequest>
+  </soap:Body>
+</soap:Envelope>]]></con:request>
+            <con:assertion type="Valid HTTP Status Codes">
+              <con:configuration><codes>200</codes></con:configuration>
+            </con:assertion>
+            <con:assertion type="SOAP Response"/>
+            <con:assertion type="SOAP Fault Assertion" name="Not SOAP Fault"/>
+            <con:assertion type="Schema Compliance"><con:configuration/></con:assertion>
+            <con:assertion type="XPath Match" name="Returned customer ID">
+              <con:configuration>
+                <path><![CDATA[declare namespace soap='http://schemas.xmlsoap.org/soap/envelope/';
+declare namespace c='urn:insuranceops:legacy:customers:v1';
+/soap:Envelope/soap:Body/c:GetCustomerResponse/c:customerId/text()]]></path>
+                <content>1001</content>
+                <allowWildcards>false</allowWildcards>
+                <ignoreNamspaceDifferences>false</ignoreNamspaceDifferences>
+              </con:configuration>
+            </con:assertion>
+            <con:assertion type="XPath Match" name="Synthetic customer name">
+              <con:configuration>
+                <path><![CDATA[declare namespace soap='http://schemas.xmlsoap.org/soap/envelope/';
+declare namespace c='urn:insuranceops:legacy:customers:v1';
+/soap:Envelope/soap:Body/c:GetCustomerResponse/c:fullName/text()]]></path>
+                <content>Deniz Kaya</content>
+                <allowWildcards>false</allowWildcards>
+                <ignoreNamspaceDifferences>false</ignoreNamspaceDifferences>
+              </con:configuration>
+            </con:assertion>
+          </con:request>
+        </con:config>
+      </con:testStep>
+    </con:testCase>
+    <con:testCase id="74eed9bb-cdbd-4a85-9f05-000000000011" name="Unknown customer" failOnError="true" failTestCaseOnErrors="true">
+      <con:testStep type="request" name="GetCustomer" id="74eed9bb-cdbd-4a85-9f05-000000000021">
+        <con:config xsi:type="con:RequestStep">
+          <con:interface>CustomersSoap11</con:interface>
+          <con:operation>GetCustomer</con:operation>
+          <con:request name="GetCustomer" timeout="5000">
+            <con:encoding>UTF-8</con:encoding>
+            <con:endpoint>${#Project#Endpoint}</con:endpoint>
+            <con:request><![CDATA[<soap:Envelope xmlns:soap="http://schemas.xmlsoap.org/soap/envelope/" xmlns:c="urn:insuranceops:legacy:customers:v1">
+  <soap:Body>
+    <c:GetCustomerRequest><c:customerId>9999</c:customerId></c:GetCustomerRequest>
+  </soap:Body>
+</soap:Envelope>]]></con:request>
+            <con:assertion type="Valid HTTP Status Codes">
+              <con:configuration><codes>500</codes></con:configuration>
+            </con:assertion>
+            <con:assertion type="Not SOAP Fault Assertion" name="SOAP Fault"/>
+            <con:assertion type="XPath Match" name="SOAP 1.1 Client fault">
+              <con:configuration>
+                <path><![CDATA[declare namespace soap='http://schemas.xmlsoap.org/soap/envelope/';
+substring-after(/soap:Envelope/soap:Body/soap:Fault/faultcode, ':')]]></path>
+                <content>Client</content>
+                <allowWildcards>false</allowWildcards>
+                <ignoreNamspaceDifferences>false</ignoreNamspaceDifferences>
+              </con:configuration>
+            </con:assertion>
+            <con:assertion type="XPath Match" name="Fault reason">
+              <con:configuration>
+                <path><![CDATA[declare namespace soap='http://schemas.xmlsoap.org/soap/envelope/';
+/soap:Envelope/soap:Body/soap:Fault/faultstring/text()]]></path>
+                <content>Customer not found</content>
+                <allowWildcards>false</allowWildcards>
+                <ignoreNamspaceDifferences>false</ignoreNamspaceDifferences>
+              </con:configuration>
+            </con:assertion>
+          </con:request>
+        </con:config>
+      </con:testStep>
+    </con:testCase>
+    <con:testCase id="74eed9bb-cdbd-4a85-9f05-000000000012" name="ID below minimum" failOnError="true" failTestCaseOnErrors="true">
+      <con:testStep type="request" name="GetCustomer" id="74eed9bb-cdbd-4a85-9f05-000000000022">
+        <con:config xsi:type="con:RequestStep">
+          <con:interface>CustomersSoap11</con:interface>
+          <con:operation>GetCustomer</con:operation>
+          <con:request name="GetCustomer" timeout="5000">
+            <con:encoding>UTF-8</con:encoding>
+            <con:endpoint>${#Project#Endpoint}</con:endpoint>
+            <con:request><![CDATA[<soap:Envelope xmlns:soap="http://schemas.xmlsoap.org/soap/envelope/" xmlns:c="urn:insuranceops:legacy:customers:v1">
+  <soap:Body>
+    <c:GetCustomerRequest><c:customerId>0</c:customerId></c:GetCustomerRequest>
+  </soap:Body>
+</soap:Envelope>]]></con:request>
+            <con:assertion type="Valid HTTP Status Codes">
+              <con:configuration><codes>500</codes></con:configuration>
+            </con:assertion>
+            <con:assertion type="Not SOAP Fault Assertion" name="SOAP Fault"/>
+            <con:assertion type="XPath Match" name="SOAP 1.1 Client fault">
+              <con:configuration>
+                <path><![CDATA[declare namespace soap='http://schemas.xmlsoap.org/soap/envelope/';
+substring-after(/soap:Envelope/soap:Body/soap:Fault/faultcode, ':')]]></path>
+                <content>Client</content>
+                <allowWildcards>false</allowWildcards>
+                <ignoreNamspaceDifferences>false</ignoreNamspaceDifferences>
+              </con:configuration>
+            </con:assertion>
+            <con:assertion type="XPath Match" name="Fault reason">
+              <con:configuration>
+                <path><![CDATA[declare namespace soap='http://schemas.xmlsoap.org/soap/envelope/';
+/soap:Envelope/soap:Body/soap:Fault/faultstring/text()]]></path>
+                <content>Validation error</content>
+                <allowWildcards>false</allowWildcards>
+                <ignoreNamspaceDifferences>false</ignoreNamspaceDifferences>
+              </con:configuration>
+            </con:assertion>
+            <con:assertion type="XPath Match" name="Contains request validation detail">
+              <con:configuration>
+                <path><![CDATA[declare namespace soap='http://schemas.xmlsoap.org/soap/envelope/';
+declare namespace spring='http://springframework.org/spring-ws';
+boolean(/soap:Envelope/soap:Body/soap:Fault/detail/spring:ValidationError)]]></path>
+                <content>true</content>
+                <allowWildcards>false</allowWildcards>
+                <ignoreNamspaceDifferences>false</ignoreNamspaceDifferences>
+              </con:configuration>
+            </con:assertion>
+          </con:request>
+        </con:config>
+      </con:testStep>
+    </con:testCase>
+    <con:testCase id="74eed9bb-cdbd-4a85-9f05-000000000013" name="Nonnumeric ID" failOnError="true" failTestCaseOnErrors="true">
+      <con:testStep type="request" name="GetCustomer" id="74eed9bb-cdbd-4a85-9f05-000000000023">
+        <con:config xsi:type="con:RequestStep">
+          <con:interface>CustomersSoap11</con:interface>
+          <con:operation>GetCustomer</con:operation>
+          <con:request name="GetCustomer" timeout="5000">
+            <con:encoding>UTF-8</con:encoding>
+            <con:endpoint>${#Project#Endpoint}</con:endpoint>
+            <con:request><![CDATA[<soap:Envelope xmlns:soap="http://schemas.xmlsoap.org/soap/envelope/" xmlns:c="urn:insuranceops:legacy:customers:v1">
+  <soap:Body>
+    <c:GetCustomerRequest><c:customerId>abc</c:customerId></c:GetCustomerRequest>
+  </soap:Body>
+</soap:Envelope>]]></con:request>
+            <con:assertion type="Valid HTTP Status Codes">
+              <con:configuration><codes>500</codes></con:configuration>
+            </con:assertion>
+            <con:assertion type="Not SOAP Fault Assertion" name="SOAP Fault"/>
+            <con:assertion type="XPath Match" name="SOAP 1.1 Client fault">
+              <con:configuration>
+                <path><![CDATA[declare namespace soap='http://schemas.xmlsoap.org/soap/envelope/';
+substring-after(/soap:Envelope/soap:Body/soap:Fault/faultcode, ':')]]></path>
+                <content>Client</content>
+                <allowWildcards>false</allowWildcards>
+                <ignoreNamspaceDifferences>false</ignoreNamspaceDifferences>
+              </con:configuration>
+            </con:assertion>
+            <con:assertion type="XPath Match" name="Fault reason">
+              <con:configuration>
+                <path><![CDATA[declare namespace soap='http://schemas.xmlsoap.org/soap/envelope/';
+/soap:Envelope/soap:Body/soap:Fault/faultstring/text()]]></path>
+                <content>Validation error</content>
+                <allowWildcards>false</allowWildcards>
+                <ignoreNamspaceDifferences>false</ignoreNamspaceDifferences>
+              </con:configuration>
+            </con:assertion>
+            <con:assertion type="XPath Match" name="Contains request validation detail">
+              <con:configuration>
+                <path><![CDATA[declare namespace soap='http://schemas.xmlsoap.org/soap/envelope/';
+declare namespace spring='http://springframework.org/spring-ws';
+boolean(/soap:Envelope/soap:Body/soap:Fault/detail/spring:ValidationError)]]></path>
+                <content>true</content>
+                <allowWildcards>false</allowWildcards>
+                <ignoreNamspaceDifferences>false</ignoreNamspaceDifferences>
+              </con:configuration>
+            </con:assertion>
+          </con:request>
+        </con:config>
+      </con:testStep>
+    </con:testCase>
+    <con:testCase id="74eed9bb-cdbd-4a85-9f05-000000000014" name="Missing customer ID" failOnError="true" failTestCaseOnErrors="true">
+      <con:testStep type="request" name="GetCustomer" id="74eed9bb-cdbd-4a85-9f05-000000000024">
+        <con:config xsi:type="con:RequestStep">
+          <con:interface>CustomersSoap11</con:interface>
+          <con:operation>GetCustomer</con:operation>
+          <con:request name="GetCustomer" timeout="5000">
+            <con:encoding>UTF-8</con:encoding>
+            <con:endpoint>${#Project#Endpoint}</con:endpoint>
+            <con:request><![CDATA[<soap:Envelope xmlns:soap="http://schemas.xmlsoap.org/soap/envelope/" xmlns:c="urn:insuranceops:legacy:customers:v1">
+  <soap:Body>
+    <c:GetCustomerRequest/>
+  </soap:Body>
+</soap:Envelope>]]></con:request>
+            <con:assertion type="Valid HTTP Status Codes">
+              <con:configuration><codes>500</codes></con:configuration>
+            </con:assertion>
+            <con:assertion type="Not SOAP Fault Assertion" name="SOAP Fault"/>
+            <con:assertion type="XPath Match" name="SOAP 1.1 Client fault">
+              <con:configuration>
+                <path><![CDATA[declare namespace soap='http://schemas.xmlsoap.org/soap/envelope/';
+substring-after(/soap:Envelope/soap:Body/soap:Fault/faultcode, ':')]]></path>
+                <content>Client</content>
+                <allowWildcards>false</allowWildcards>
+                <ignoreNamspaceDifferences>false</ignoreNamspaceDifferences>
+              </con:configuration>
+            </con:assertion>
+            <con:assertion type="XPath Match" name="Fault reason">
+              <con:configuration>
+                <path><![CDATA[declare namespace soap='http://schemas.xmlsoap.org/soap/envelope/';
+/soap:Envelope/soap:Body/soap:Fault/faultstring/text()]]></path>
+                <content>Validation error</content>
+                <allowWildcards>false</allowWildcards>
+                <ignoreNamspaceDifferences>false</ignoreNamspaceDifferences>
+              </con:configuration>
+            </con:assertion>
+            <con:assertion type="XPath Match" name="Contains request validation detail">
+              <con:configuration>
+                <path><![CDATA[declare namespace soap='http://schemas.xmlsoap.org/soap/envelope/';
+declare namespace spring='http://springframework.org/spring-ws';
+boolean(/soap:Envelope/soap:Body/soap:Fault/detail/spring:ValidationError)]]></path>
+                <content>true</content>
+                <allowWildcards>false</allowWildcards>
+                <ignoreNamspaceDifferences>false</ignoreNamspaceDifferences>
+              </con:configuration>
+            </con:assertion>
+          </con:request>
+        </con:config>
+      </con:testStep>
+    </con:testCase>
+  </con:testSuite>
+  <con:properties>
+    <con:property>
+      <con:name>Endpoint</con:name>
+      <con:value>http://127.0.0.1:8081/ws</con:value>
+    </con:property>
+  </con:properties>
+</con:soapui-project>

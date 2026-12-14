@@ -33,11 +33,54 @@ class ReportRepository {
                 JOIN customer c ON c.id = COALESCE(v.customer_id, h.customer_id)
             )
             """.formatted(PolicyDisplayNumber.SQL);
+    private static final String SELECTED_POLICIES = """
+            WITH policy_scope AS (
+                SELECT p.id, p.status, p.issued_at, p.coverage_start_on, p.coverage_end_on,
+                       q.premium_amount, q.currency_code,
+                       CASE WHEN q.vehicle_id IS NOT NULL THEN 'VEHICLE' ELSE 'HOME' END AS product_type
+                FROM policy p JOIN quote q ON q.id = p.quote_id
+            ), selected_policies AS (
+                SELECT * FROM policy_scope WHERE (:product IS NULL OR product_type = :product)
+            )
+            """;
 
     private final JdbcClient jdbc;
 
     ReportRepository(JdbcClient jdbc) {
         this.jdbc = jdbc;
+    }
+
+    List<CurrencyTotals> totals(ReportFilter filter) {
+        return find(SELECTED_POLICIES + """
+                , activity AS (
+                    SELECT currency_code, COUNT(*) AS policy_count, SUM(premium_amount) AS premium_total,
+                           0 AS due_total, 0 AS received_total, 0 AS claim_count, 0 AS claimed_total
+                    FROM selected_policies
+                    WHERE issued_at >= FROM_TZ(CAST(:fromDate AS TIMESTAMP), 'UTC')
+                      AND issued_at < FROM_TZ(CAST(:untilDate AS TIMESTAMP), 'UTC')
+                    GROUP BY currency_code
+                    UNION ALL
+                    SELECT p.currency_code, 0, 0, SUM(pay.amount), 0, 0, 0
+                    FROM payment pay JOIN selected_policies p ON p.id = pay.policy_id
+                    WHERE pay.due_on >= :fromDate AND pay.due_on < :untilDate
+                    GROUP BY p.currency_code
+                    UNION ALL
+                    SELECT p.currency_code, 0, 0, 0, SUM(pay.amount), 0, 0
+                    FROM payment pay JOIN selected_policies p ON p.id = pay.policy_id
+                    WHERE pay.paid_at >= FROM_TZ(CAST(:fromDate AS TIMESTAMP), 'UTC')
+                      AND pay.paid_at < FROM_TZ(CAST(:untilDate AS TIMESTAMP), 'UTC')
+                    GROUP BY p.currency_code
+                    UNION ALL
+                    SELECT p.currency_code, 0, 0, 0, 0, COUNT(*), SUM(cl.claimed_amount)
+                    FROM claim cl JOIN selected_policies p ON p.id = cl.policy_id
+                    WHERE cl.reported_on >= :fromDate AND cl.reported_on < :untilDate
+                    GROUP BY p.currency_code
+                )
+                SELECT currency_code, SUM(policy_count) AS policy_count, SUM(premium_total) AS premium_total,
+                       SUM(due_total) AS due_total, SUM(received_total) AS received_total,
+                       SUM(claim_count) AS claim_count, SUM(claimed_total) AS claimed_total
+                FROM activity GROUP BY currency_code ORDER BY currency_code
+                """, filter.from(), filter.until(), filter.product(), CurrencyTotals.class);
     }
 
     List<Policy> policies(ReportFilter filter) {
@@ -87,12 +130,12 @@ class ReportRepository {
             return List.of();
         }
         return find("""
-                SELECT month_start, product_type, currency_code, policy_count, premium_total, payment_due_count,
-                       payment_due_total, payment_paid_count, payment_paid_total, claim_count, claim_total
-                FROM monthly_insurance_summary
-                WHERE month_start >= :fromDate AND month_start < :untilDate
+                SELECT s.month_start, product_type, currency_code, policy_count, premium_total, payment_due_count,
+                       payment_due_total, payment_paid_count, payment_paid_total, claim_count, claim_total, r.refreshed_at
+                FROM monthly_insurance_summary s LEFT JOIN monthly_summary_refresh r ON r.month_start = s.month_start
+                WHERE s.month_start >= :fromDate AND s.month_start < :untilDate
                   AND (:product IS NULL OR product_type = :product)
-                ORDER BY month_start, product_type, currency_code
+                ORDER BY s.month_start, product_type, currency_code
                 """, firstMonth, until, filter.product(), MonthlySummary.class);
     }
 
@@ -158,16 +201,7 @@ class ReportRepository {
                     """;
             case MONTHLY -> throw new IllegalArgumentException("Use the stored monthly snapshots");
         };
-        return find("""
-                WITH policy_scope AS (
-                    SELECT p.id, p.status, p.issued_at, p.coverage_start_on, p.coverage_end_on,
-                           q.premium_amount, q.currency_code,
-                           CASE WHEN q.vehicle_id IS NOT NULL THEN 'VEHICLE' ELSE 'HOME' END AS product_type
-                    FROM policy p JOIN quote q ON q.id = p.quote_id
-                ), selected_policies AS (
-                    SELECT * FROM policy_scope WHERE (:product IS NULL OR product_type = :product)
-                )
-                """ + query + " ORDER BY product_type, currency_code, metric",
+        return find(SELECTED_POLICIES + query + " ORDER BY product_type, currency_code, metric",
                 filter.from(), filter.until(), filter.product(), Aggregate.class, asOf);
     }
 
@@ -192,6 +226,9 @@ class ReportRepository {
 
     record Aggregate(String productType, String currencyCode, String metric, BigDecimal total) {}
 
+    record CurrencyTotals(String currencyCode, long policyCount, BigDecimal premiumTotal, BigDecimal dueTotal,
+                          BigDecimal receivedTotal, long claimCount, BigDecimal claimedTotal) {}
+
     record Policy(String policyNumber, String customerName, String productType, String status, OffsetDateTime issuedAt,
                   LocalDate coverageStartOn, LocalDate coverageEndOn, String currencyCode, BigDecimal premiumAmount) {
     }
@@ -206,6 +243,7 @@ class ReportRepository {
 
     record MonthlySummary(LocalDate monthStart, String productType, String currencyCode, long policyCount,
                           BigDecimal premiumTotal, long paymentDueCount, BigDecimal paymentDueTotal,
-                          long paymentPaidCount, BigDecimal paymentPaidTotal, long claimCount, BigDecimal claimTotal) {
+                          long paymentPaidCount, BigDecimal paymentPaidTotal, long claimCount, BigDecimal claimTotal,
+                          OffsetDateTime refreshedAt) {
     }
 }
