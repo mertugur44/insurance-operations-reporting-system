@@ -6,6 +6,8 @@ import java.time.LocalDate;
 import java.util.List;
 import java.util.UUID;
 
+import com.insuranceops.main.analysis.AnalysisMetrics.*;
+import com.insuranceops.main.reporting.AnalysisData;
 import org.apache.pdfbox.Loader;
 import org.apache.pdfbox.text.PDFTextStripper;
 import org.apache.poi.ss.usermodel.CellType;
@@ -43,6 +45,7 @@ class InsuranceReportTest {
 
     @Autowired private MockMvc mvc;
     @Autowired private JdbcClient jdbc;
+    @Autowired private AnalysisData analysisData;
 
     @BeforeEach
     void seedReportData() {
@@ -188,6 +191,27 @@ class InsuranceReportTest {
             assertThat(new PDFTextStripper().getText(document)).contains("Yönetici özeti", "Aylık özet")
                     .doesNotContain("REPORT-CAR", "Report Test Customer");
         }
+    }
+
+    @Test
+    void groundsAgentToolsInOracleAggregatesAndStoredBatchSnapshots() {
+        var scope = new Scope(LocalDate.parse(APRIL), LocalDate.parse(APRIL_END), Product.VEHICLE, LocalDate.of(2025, 5, 2));
+        assertMetric(analysisData.read(Tool.PORTFOLIO, scope), Metric.PREMIUM, "TRY", "1200.00");
+        var payments = analysisData.read(Tool.PAYMENTS, scope);
+        assertMetric(payments, Metric.DUE, "TRY", "310");
+        assertMetric(payments, Metric.OVERDUE, "TRY", "10");
+        assertMetric(payments, Metric.PAID, "EUR", "25");
+        assertMetric(analysisData.read(Tool.CLAIMS, scope), Metric.CLAIMED, "TRY", "47.50");
+        assertMetric(analysisData.read(Tool.MONTHLY, scope), Metric.PREMIUM, "TRY", "999.99");
+        var renewals = new Scope(LocalDate.of(2025, 12, 1), LocalDate.of(2026, 1, 15),
+                Product.VEHICLE, LocalDate.of(2025, 12, 1));
+        assertMetric(analysisData.read(Tool.RENEWALS, renewals), Metric.RENEWALS, "TRY", "1");
+        assertThat(analysisData.read(Tool.CLAIMS, scope)).allSatisfy(value -> assertThat(value.product()).isEqualTo(Product.VEHICLE));
+    }
+
+    private static void assertMetric(List<Value> values, Metric metric, String currency, String amount) {
+        assertThat(values).filteredOn(value -> value.metric() == metric && value.currency().equals(currency))
+                .singleElement().satisfies(value -> assertThat(value.value()).isEqualByComparingTo(amount));
     }
 
     private static void assertTotal(Row row, String currency, double premium,
