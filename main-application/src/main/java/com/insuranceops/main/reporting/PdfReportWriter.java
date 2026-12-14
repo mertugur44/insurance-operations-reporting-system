@@ -2,10 +2,10 @@ package com.insuranceops.main.reporting;
 
 import java.awt.Color;
 import java.io.ByteArrayOutputStream;
+import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 
@@ -56,23 +56,28 @@ class PdfReportWriter {
 
     byte[] write(ReportFilter filter, List<ReportTable> tables) throws JRException {
         var prints = new ArrayList<JasperPrint>();
+        int pageOffset = 0;
         for (var table : tables) {
-            var note = table.rows().isEmpty() ? "No matching records." : "";
-            if (table.title().equals("Monthly summary")) {
-                note = "Stored batch summaries for complete months. " + note;
+            boolean executive = prints.isEmpty();
+            var note = table.rows().isEmpty() ? "Eşleşen kayıt yok." : "";
+            if (table.title().equals("Aylık özet")) {
+                note = ReportLabels.MONTH_BASIS + " " + note;
             }
             var parameters = new HashMap<String, Object>();
-            parameters.put("SectionTitle", table.title());
+            parameters.put("SectionTitle", executive ? "Yönetici özeti" : table.title());
             parameters.put("Scope", filter.scope());
             parameters.put("Note", note);
-            parameters.put(JRParameter.REPORT_LOCALE, Locale.US);
-            var layout = layouts.computeIfAbsent(table.columns(), PdfReportWriter::compile);
-            prints.add(JasperFillManager.fillReport(layout, parameters, new JRMapCollectionDataSource(rows(table))));
+            parameters.put("PageOffset", pageOffset);
+            parameters.put(JRParameter.REPORT_LOCALE, ReportLabels.TURKISH);
+            var layout = layouts.computeIfAbsent(table.columns(), columns -> compile(columns, executive));
+            var printed = JasperFillManager.fillReport(layout, parameters, new JRMapCollectionDataSource(rows(table)));
+            prints.add(printed);
+            pageOffset += printed.getPages().size();
         }
         var output = new ByteArrayOutputStream();
         var exporter = new JRPdfExporter();
         var configuration = new SimplePdfExporterConfiguration();
-        configuration.setMetadataTitle("Insurance operations | " + filter.scope());
+        configuration.setMetadataTitle(ReportLabels.BRAND + " | " + ReportLabels.SUBTITLE + " | " + filter.scope());
         exporter.setConfiguration(configuration);
         exporter.setExporterInput(SimpleExporterInput.getInstance(prints));
         exporter.setExporterOutput(new SimpleOutputStreamExporterOutput(output));
@@ -88,8 +93,10 @@ class PdfReportWriter {
                 Object value = values.get(i);
                 if (value != null) {
                     var display = switch (table.columns().get(i).kind()) {
-                        case MONEY -> String.format(Locale.US, "%,.2f", value);
-                        case COUNT -> String.format(Locale.US, "%,d", value);
+                        case MONEY -> String.format(ReportLabels.TURKISH, "%,.2f", value);
+                        case COUNT -> String.format(ReportLabels.TURKISH, "%,d", value);
+                        case DATE -> ReportLabels.DATE.format((LocalDate) value);
+                        case MONTH -> ReportLabels.MONTH.format((LocalDate) value);
                         default -> value.toString();
                     };
                     row.put("column" + i, display);
@@ -100,17 +107,17 @@ class PdfReportWriter {
         return rows;
     }
 
-    private static JasperReport compile(List<Column> columns) {
+    private static JasperReport compile(List<Column> columns, boolean executive) {
         try {
             var context = new SimpleJasperReportsContext();
             context.setProperty("net.sf.jasperreports.compiler.java", "net.sf.jasperreports.jdt.JRJdtCompiler");
-            return JasperCompileManager.getInstance(context).compile(design(columns));
+            return JasperCompileManager.getInstance(context).compile(design(columns, executive));
         } catch (JRException error) {
             throw new IllegalStateException("Could not compile the insurance report layout", error);
         }
     }
 
-    private static JasperDesign design(List<Column> columns) throws JRException {
+    private static JasperDesign design(List<Column> columns, boolean executive) throws JRException {
         var design = new JasperDesign();
         design.setName("insurance_operations");
         design.setPageWidth(PAGE_WIDTH);
@@ -128,12 +135,22 @@ class PdfReportWriter {
             parameter.setValueClass(String.class);
             design.addParameter(parameter);
         }
+        var offset = new JRDesignParameter();
+        offset.setName("PageOffset");
+        offset.setValueClass(Integer.class);
+        design.addParameter(offset);
 
-        var title = band(91);
-        title.addElement(label("Insurance operations", 0, 0, BODY_WIDTH, 16, 10, NAVY, true));
+        var title = band(executive ? 160 : 91);
+        title.addElement(label(ReportLabels.BRAND + "  /  " + ReportLabels.SUBTITLE, 0, 0, BODY_WIDTH, 16, 10, NAVY, true));
         title.addElement(field("$P{SectionTitle}", 0, 17, BODY_WIDTH, 28, 22, NAVY, true));
         title.addElement(field("$P{Scope}", 0, 50, BODY_WIDTH, 15, 10, SLATE, false));
         title.addElement(field("$P{Note}", 0, 67, BODY_WIDTH, 14, 9, SLATE, false));
+        if (executive) {
+            title.addElement(label(ReportLabels.DATE_BASIS, 0, 84, BODY_WIDTH, 15, 9, SLATE, false));
+            title.addElement(label(ReportLabels.PAYMENT_BASIS, 0, 100, BODY_WIDTH, 15, 9, SLATE, false));
+            title.addElement(label(ReportLabels.MONTH_BASIS, 0, 116, BODY_WIDTH, 15, 9, SLATE, false));
+            title.addElement(label("Para birimi toplamları", 0, 139, BODY_WIDTH, 16, 11, NAVY, true));
+        }
         design.setPageHeader(title);
 
         var header = band(31);
@@ -148,7 +165,8 @@ class PdfReportWriter {
             dataField.setName(name);
             dataField.setValueClass(String.class);
             design.addField(dataField);
-            var caption = label(column.header(), x, 0, column.width(), 31, 9, Color.WHITE, true);
+            String heading = column.header().equals("Hasar dosyaları") ? "Hasar\ndosyaları" : column.header();
+            var caption = label(heading, x, 0, column.width(), 31, 9, Color.WHITE, true);
             caption.setHorizontalTextAlign(aligned);
             caption.setBackcolor(NAVY);
             caption.setMode(ModeEnum.OPAQUE);
@@ -166,7 +184,7 @@ class PdfReportWriter {
         ((JRDesignSection) design.getDetailSection()).addBand(detail);
 
         var footer = band(21);
-        var page = field("\"Section page \" + $V{PAGE_NUMBER}", 0, 0, BODY_WIDTH, 20, 9, SLATE, false);
+        var page = field("\"Sayfa \" + ($P{PageOffset} + $V{PAGE_NUMBER})", 0, 0, BODY_WIDTH, 20, 9, SLATE, false);
         page.setHorizontalTextAlign(HorizontalTextAlignEnum.RIGHT);
         footer.addElement(page);
         design.setPageFooter(footer);

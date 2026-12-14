@@ -53,11 +53,12 @@ class DemoDataRepository {
                 """, vehicleId, homeId, premium, status, createdAt, value, age, previousClaims, risk);
     }
 
-    long policy(long quoteId, String number, LocalDate start, LocalDate end, String status, OffsetDateTime issuedAt) {
+    long policy(long quoteId, String number, LocalDate start, LocalDate end, String status, OffsetDateTime issuedAt,
+                LocalDate cancelledOn) {
         return insert("""
-                INSERT INTO policy (quote_id, policy_number, coverage_start_on, coverage_end_on, status, issued_at)
-                VALUES (?, ?, ?, ?, ?, ?)
-                """, quoteId, number, start, end, status, issuedAt);
+                INSERT INTO policy (quote_id, policy_number, coverage_start_on, coverage_end_on, status, issued_at, cancelled_on)
+                VALUES (?, ?, ?, ?, ?, ?, ?)
+                """, quoteId, number, start, end, status, issuedAt, cancelledOn);
     }
 
     void payment(long policyId, BigDecimal amount, LocalDate dueOn, String status, OffsetDateTime paidAt) {

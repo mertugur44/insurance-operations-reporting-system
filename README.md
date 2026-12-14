@@ -1,5 +1,7 @@
 # Insurance Operations & Reporting System
 
+MU Sigorta is a fictional insurance operations application for this learning and portfolio project. It does not represent a real insurer, and all seeded people, addresses and insurance records are synthetic.
+
 Phase 1 runs a customer lookup between two Java 17 Spring Boot applications. The legacy SOAP service serves seeded fake customer data. The main application calls it over HTTP and validates the response against the shared XSD.
 
 ## Run locally
@@ -141,11 +143,11 @@ Remove-Item Env:ORACLE_PORT
 
 ## Excel and PDF reports
 
-Run Oracle and start the main application with `--serve`. Download an operations report with inclusive `from` and `to` dates in `YYYY-MM-DD` format. Omit `product` to include both products, or use `VEHICLE` or `HOME`.
+Run Oracle and start the main application with `--serve`. Download an operations report with inclusive `from` and `to` dates in `YYYY-MM-DD` format. Omit `product` to include both products, or use `VEHICLE` or `HOME`. Use `detail=SUMMARY` for currency totals and monthly summaries. The default `detail=DETAILED` also includes individual policies, payments and claims with customer names.
 
 ```powershell
 curl.exe --fail "http://127.0.0.1:8080/api/reports/operations.xlsx?from=2026-11-01&to=2026-11-30" --output operations.xlsx
-curl.exe --fail "http://127.0.0.1:8080/api/reports/operations.pdf?from=2026-11-01&to=2026-11-30&product=VEHICLE" --output operations.pdf
+curl.exe --fail "http://127.0.0.1:8080/api/reports/operations.pdf?from=2026-11-01&to=2026-11-30&product=VEHICLE&detail=SUMMARY" --output operations.pdf
 ```
 
 - Policies use the issue date in UTC and include their quoted premiums. Claims use the report date.
@@ -165,14 +167,34 @@ mvn -pl main-application -am "-Dtest=InsuranceReportTest" "-Dsurefire.failIfNoSp
 Use a separate Compose project for demonstrations. From the repository root in PowerShell, with the application built:
 
 ```powershell
-$env:ORACLE_PORT = '1523'
-docker compose -p insurance-operations-demo up -d --wait
+$env:ORACLE_PORT = '1524'
+docker compose -p mu-sigorta-demo up -d --wait
 java -jar main-application/target/main-application-0.1.0-SNAPSHOT.jar --demo-data --as-of=2026-12-14
 java -jar main-application/target/main-application-0.1.0-SNAPSHOT.jar --serve
 ```
 
-The command inserts 300 fictional customers, 300 vehicles, 200 homes, 560 quotes, 500 policies, 1,000 payments, and 140 claims, all in TRY where applicable. The seed uses fictional names and addresses, `example.invalid` email addresses, and a reserved demo policy number prefix. Policy issue dates cover the 12 complete months before the as-of date. Omit `--as-of` to use today's date in Istanbul.
+The command inserts 300 fictional customers, 300 vehicles, 200 homes, 560 quotes, 500 policies, 1,000 payments, and 140 claims, all in TRY where applicable. It generates fictional Turkish names and addresses, name-based `example.com` emails, and synthetic 17-character VINs. Demo policy numbers retain the reserved `DEMO-V1` storage prefix and display as `ARC` for vehicles and `KNT` for homes, followed by the UTC issue year and the original sequence. Quotes, payments, and claims display `TKL`, `ODM`, and `HSR` references. Policy issue dates cover the 12 complete months before the as-of date. Omit `--as-of` to use today's date in Istanbul.
+
+The v2 demo uses the separate Compose project above and refuses to seed a database marked with the original demo dataset. The original database and any operational rows can remain in place. Demo premiums use the existing simplified PL/SQL rules. The seed calibrates vehicle values and home rebuilding and contents limits against public [Turkish kasko examples](https://www.sigortam.net/sifir-arac-kasko-fiyatlari) and [home insurance examples](https://www.aksigorta.com.tr/urunler/bireysel-urunler/evim/konut-sigortasi).
 
 Use the printed date range in the Excel and PDF download URLs. The command runs Spring Batch's monthly summary job for each month in the range. Reruns use the original dataset date and refresh the derived summaries without reinserting customers or policies. The insert transaction is all-or-nothing. If the batch refresh is interrupted, rerun the same command to complete it.
 
-Run `InsuranceDemoDataTest` against an unseeded isolated Oracle database with `-Ddemo.tests=true`. Stop the demo database with `docker compose -p insurance-operations-demo stop` when finished.
+Run `InsuranceDemoDataTest` against an unseeded isolated Oracle database with `-Ddemo.tests=true`. Stop the demo database with `docker compose -p mu-sigorta-demo stop` when finished.
+
+## Open the operations workspace
+
+From the repository root in PowerShell, build with Java 17 and Maven.
+
+```powershell
+mvn verify
+$env:ORACLE_PORT = '1524'
+docker compose -p mu-sigorta-demo up -d --wait
+java -jar main-application/target/main-application-0.1.0-SNAPSHOT.jar --demo-data
+java -jar main-application/target/main-application-0.1.0-SNAPSHOT.jar --serve
+```
+
+Open [MU Sigorta](http://127.0.0.1:8080). The dashboard reads the connected Oracle portfolio. Use Customers to add or import people, Vehicles and homes to start quotes from assets, and Policies to schedule payments or file claims. Reports contains the Excel and PDF downloads and the manual batch controls. Run the legacy SOAP service in a separate terminal if you plan to import a customer.
+
+The workspace uses HTML, CSS, and JavaScript served by Spring Boot. The interface and export labels are in Turkish. The API continues to use the same English field names and enum values. Tables use server-side search, filters, sorting, and pagination. The main server binds to loopback by default. Use `--server.port=8082` if port 8080 is already in use.
+
+The layout draws on [Apple's sidebar and table guidance](https://developer.apple.com/design/human-interface-guidelines/sidebars), [Republic Bank's activity filters and export workflows](https://business.republicbank.com/guide/), and [Guidewire ClaimCenter's operations workspace](https://success.guidewire.com/rs/guidewire/images/brochure-guidewire-claimcenter.pdf#page=3).

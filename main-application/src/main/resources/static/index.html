@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="tr">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="color-scheme" content="light">
+    <title>MU Sigorta | Sigorta Operasyonları</title>
+    <link rel="icon" type="image/svg+xml" href="/mu.svg">
+    <link rel="stylesheet" href="/workspace.css">
+    <script type="module" src="/workspace.js"></script>
+</head>
+<body>
+    <a class="skip-link" href="#content">İçeriğe geç</a>
+    <div class="shell">
+        <aside class="sidebar">
+            <a class="brand" href="#dashboard">
+                <img class="brand-mark" src="/mu.svg" width="35" height="35" alt="">
+                <span><strong>MU Sigorta</strong><br><small>Sigorta Operasyonları</small></span>
+            </a>
+            <button class="menu-toggle" id="menu-toggle" type="button" aria-controls="navigation" aria-expanded="false">Menü</button>
+            <nav id="navigation" aria-label="Operasyonlar">
+                <a href="#dashboard"><span aria-hidden="true">▦</span>Genel Bakış</a>
+                <div class="nav-label" aria-hidden="true">PORTFÖY</div>
+                <a href="#customers"><span aria-hidden="true">♙</span>Müşteriler</a>
+                <a href="#vehicles"><span aria-hidden="true">⌂</span>Araçlar ve Konutlar</a>
+                <a href="#quotes"><span aria-hidden="true">▤</span>Teklifler</a>
+                <a href="#policies"><span aria-hidden="true">▣</span>Poliçeler</a>
+                <div class="nav-label" aria-hidden="true">İŞLEMLER</div>
+                <a href="#payments"><span aria-hidden="true">↔</span>Ödemeler</a>
+                <a href="#claims"><span aria-hidden="true">◇</span>Hasar Dosyaları</a>
+                <a href="#reports"><span aria-hidden="true">▥</span>Raporlar</a>
+            </nav>
+            <div class="sidebar-footer"><span aria-hidden="true"></span>Yerel çalışma alanı</div>
+        </aside>
+        <div class="workspace">
+            <header class="topbar">
+                <span>MU Sigorta <span class="crumb-marker" aria-hidden="true">/</span> <strong id="breadcrumb">Genel Bakış</strong></span>
+                <time id="workspace-date"></time>
+            </header>
+            <main id="content" tabindex="-1">
+                <p class="state">Çalışma alanı yükleniyor…</p>
+            </main>
+        </div>
+    </div>
+    <div id="notice" class="notice" role="status" aria-live="polite" hidden></div>
+    <dialog id="dialog" aria-labelledby="dialog-title"></dialog>
+    <noscript>Bu çalışma alanını kullanmak için JavaScript’i etkinleştirin.</noscript>
+</body>
+</html>

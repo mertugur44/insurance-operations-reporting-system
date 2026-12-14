@@ -41,7 +41,7 @@ public class BatchCommand {
         launch(InsuranceBatchJobs.MONTHLY_SUMMARY, month.atDay(1));
     }
 
-    private void launch(String name, LocalDate date) {
+    BatchResult launch(String name, LocalDate date) {
         var parameters = new JobParametersBuilder().addLocalDate(InsuranceBatchJobs.PERIOD, date)
                 .addString("runId", UUID.randomUUID().toString()).toJobParameters();
         try {
@@ -54,8 +54,12 @@ public class BatchCommand {
             for (var step : execution.getStepExecutions()) {
                 System.out.printf("  %s: %d rows written%n", step.getStepName(), step.getWriteCount());
             }
+            return new BatchResult(execution.getId(), execution.getStepExecutions().stream()
+                    .collect(java.util.stream.Collectors.toMap(step -> step.getStepName(), step -> step.getWriteCount())));
         } catch (JobExecutionException error) {
             throw new IllegalStateException("Could not launch batch job " + name, error);
         }
     }
+
+    record BatchResult(long executionId, Map<String, Long> rowsWritten) {}
 }

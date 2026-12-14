@@ -7,6 +7,7 @@ import java.time.OffsetDateTime;
 import java.time.YearMonth;
 import java.time.ZoneOffset;
 import java.time.temporal.ChronoUnit;
+import java.text.Normalizer;
 import java.util.Locale;
 import java.util.SplittableRandom;
 
@@ -22,10 +23,12 @@ public class DemoDataGenerator {
     static final int POLICIES = 500;
     static final int ADDITIONAL_QUOTES = 60;
     static final int CLAIMS = 140;
-    private static final String DATASET = "insurance-demo-v1";
+    private static final String DATASET = "insurance-demo-v2";
+    private static final int[] MONTHLY_POLICY_COUNTS = {27, 34, 43, 32, 56, 49, 45, 40, 39, 47, 38, 50};
     private static final String[] GIVEN_NAMES = {
             "Ada", "Ahmet", "Ayşe", "Berk", "Burcu", "Ceren", "Deniz", "Ece", "Elif", "Emre",
-            "İpek", "Kerem", "Mert", "Nehir", "Ozan", "Selin", "Sıla", "Umay", "Yağız", "Zeynep"
+            "İpek", "Kerem", "Mert", "Nehir", "Ozan", "Selin", "Sıla", "Umay", "Yağız", "Zeynep",
+            "Aslı", "Barış", "Buse", "Can", "Derya", "Eren", "Gökçe", "Hakan", "Melek", "Yusuf"
     };
     private static final String[] SURNAMES = {
             "Aksoy", "Arslan", "Aydın", "Çelik", "Demir", "Erdoğan", "Güneş", "Kara",
@@ -35,11 +38,21 @@ public class DemoDataGenerator {
             "İstanbul", "Ankara", "İzmir", "Bursa", "Antalya", "Konya", "Adana", "Samsun",
             "Trabzon", "Eskişehir", "Gaziantep", "Diyarbakır"
     };
-    private static final String[] STREETS = {"Çınar", "Ihlamur", "Yelken", "Poyraz", "Sedir", "Defne"};
+    private static final String[] NEIGHBORHOODS = {
+            "Akpınar", "Güneşli", "Güzeltepe", "Kavaklı", "Mavişehir", "Yeşilova", "Yenikent", "Çamlıca"
+    };
+    private static final String[] STREETS = {
+            "Çınar Sk.", "Ihlamur Cd.", "Yelken Sk.", "Poyraz Sk.", "Sedir Cd.", "Defne Sk.", "Erguvan Sk.",
+            "Akasya Cd.", "Kardelen Sk.", "Menekşe Sk.", "Yasemin Cd.", "Gümüşdere Sk."
+    };
     private static final String[][] CARS = {
             {"Fiat", "Egea"}, {"Renault", "Clio"}, {"Toyota", "Corolla"}, {"Hyundai", "i20"},
-            {"Ford", "Focus"}, {"Honda", "Civic"}, {"Dacia", "Duster"}, {"Volkswagen", "Golf"}
+            {"Ford", "Focus"}, {"Honda", "Civic"}, {"Dacia", "Duster"}, {"Volkswagen", "Golf"},
+            {"Skoda", "Octavia"}, {"Peugeot", "2008"}, {"Opel", "Corsa"}, {"Nissan", "Qashqai"},
+            {"Citroën", "C4"}, {"Kia", "Sportage"}, {"Togg", "T10X"}
     };
+    private static final String VIN_CHARACTERS = "ABCDEFGHJKLMNPRSTUVWXYZ0123456789";
+    private static final String MODEL_YEAR_CODES = "ABCDEFGHJKLMNPRSTVWXY123456789";
 
     private final DemoDataRepository repository;
     private final PremiumCalculator pricing;
@@ -55,29 +68,36 @@ public class DemoDataGenerator {
         if (recorded.isPresent()) {
             return new SeedResult(recorded.get(), false);
         }
+        if (repository.lockAndFindDataset("insurance-demo-v1").isPresent()) {
+            throw new IllegalStateException("Use a new isolated Oracle demo database for dataset v2");
+        }
         if (asOf.getYear() < 2 || asOf.getYear() > 9998) {
             throw new IllegalArgumentException("Demo as-of date must use a year between 0002 and 9998");
         }
         var result = new SeedResult(asOf, true);
-        var random = new SplittableRandom(7700);
+        var random = new SplittableRandom(7701);
+        var issueDates = new LocalDate[POLICIES];
+        for (int i = 0; i < POLICIES; i++) {
+            var month = result.firstMonth().plusMonths(monthOffset(i));
+            issueDates[i] = month.atDay(random.nextInt(4, month.lengthOfMonth() + 1));
+        }
         var customers = new Customer[CUSTOMERS];
         for (int i = 0; i < customers.length; i++) {
-            int nameIndex = (i * 73) % CUSTOMERS;
-            String name = GIVEN_NAMES[nameIndex % GIVEN_NAMES.length] + " " + SURNAMES[nameIndex / GIVEN_NAMES.length];
-            String email = String.format(Locale.ROOT, "insurance.demo.v1.%03d@example.invalid", i + 1);
-            var createdOn = result.firstMonth().plusMonths(i % 12).atDay(1);
+            int nameIndex = (i * 73) % (GIVEN_NAMES.length * SURNAMES.length);
+            String given = GIVEN_NAMES[nameIndex % GIVEN_NAMES.length];
+            String surname = SURNAMES[nameIndex / GIVEN_NAMES.length];
+            String name = given + (i % 12 == 0 ? " " + (i % 24 == 0 ? "Nur" : "Can") : "") + " " + surname;
+            String email = emailPart(given) + "." + emailPart(surname) + "@example.com";
+            var firstIssue = i + CUSTOMERS < POLICIES ? earlier(issueDates[i], issueDates[i + CUSTOMERS]) : issueDates[i];
+            var registration = firstIssue.minusDays(random.nextInt(3, 200));
+            var createdOn = registration.isBefore(LocalDate.of(1, 1, 1)) ? LocalDate.of(1, 1, 1) : registration;
             customers[i] = new Customer(repository.customer(name, email, utc(createdOn, 8)), pick(CITIES, random));
         }
 
         for (int i = 0; i < POLICIES; i++) {
-            int monthOffset = i % 12;
-            if (i >= CUSTOMERS && monthOffset < 11) {
-                monthOffset++;
-            }
-            var month = result.firstMonth().plusMonths(monthOffset);
-            var issueDay = month.atDay(random.nextInt(3, month.lengthOfMonth() + 1));
+            var issueDay = issueDates[i];
             var customer = customers[i % CUSTOMERS];
-            var asset = createAsset(i, customer, random);
+            var asset = createAsset(i, customer, issueDay.getYear(), random);
             var premium = premium(asset, asset.value());
             long quoteId = quote(asset, asset.value(), premium, issueDay.minusDays(2), "ACCEPTED");
             if (i < ADDITIONAL_QUOTES) {
@@ -87,44 +107,51 @@ public class DemoDataGenerator {
                         offerOn.plusDays(45).isBefore(asOf) ? "EXPIRED" : "OFFERED");
             }
 
-            int termMonths = i % 4 == 0 ? 6 : 12;
+            int termMonths = i % 5 == 0 ? 6 : 12;
             var end = issueDay.plusMonths(termMonths);
-            var cancellationDay = issueDay.plusDays(45);
+            var cancellationDay = issueDay.plusDays(random.nextInt(35, 111));
             boolean cancelled = i % 11 == 0 && !cancellationDay.isAfter(asOf);
             String status = cancelled ? "CANCELLED" : end.isAfter(asOf) ? "ACTIVE" : "EXPIRED";
             String policyNumber = String.format(Locale.ROOT, "DEMO-V1-%04d", i + 1);
-            long policy = repository.policy(quoteId, policyNumber, issueDay, end, status, utc(issueDay, 11));
+            long policy = repository.policy(quoteId, policyNumber, issueDay, end, status, utc(issueDay, 11),
+                    cancelled ? cancellationDay : null);
             var lastActivityDay = cancelled ? cancellationDay.minusDays(1) : asOf;
 
-            var firstInstallment = premium.divide(BigDecimal.valueOf(2), 2, RoundingMode.DOWN);
+            var firstInstallment = premium.multiply(i % 5 == 0 ? new BigDecimal("0.40") : new BigDecimal("0.50"))
+                    .setScale(2, RoundingMode.DOWN);
             payment(policy, firstInstallment, issueDay, issueDay, asOf, lastActivityDay, cancelled, random);
             payment(policy, premium.subtract(firstInstallment), issueDay.plusMonths(termMonths / 2),
                     issueDay, asOf, lastActivityDay, cancelled, random);
-            if (i < CLAIMS) {
-                claim(policy, asset.value(), issueDay, end, lastActivityDay, asOf, random);
+            if ((i * 53) % POLICIES < CLAIMS) {
+                claim(policy, asset, issueDay, end, lastActivityDay, asOf, cancelled, random);
             }
         }
         repository.recordDataset(DATASET, asOf);
         return result;
     }
 
-    private Asset createAsset(int index, Customer customer, SplittableRandom random) {
+    private Asset createAsset(int index, Customer customer, int issueYear, SplittableRandom random) {
         int productSlot = (index + (index >= CUSTOMERS ? 2 : 0)) % 5;
         if (productSlot < 3) {
-            var model = CARS[random.nextInt(CARS.length)];
-            String vin = String.format(Locale.ROOT, "ZZZ%014d", index + 1);
+            int segment = random.nextInt(CARS.length);
+            var model = CARS[segment];
+            int age = segment == 14 ? random.nextInt(0, 4) : random.nextInt(0, 16);
+            String vin = vin(index, issueYear - age, random);
             long vehicle = repository.vehicle(customer.id(), vin, model[0], model[1]);
-            int age = random.nextInt(1, 19);
-            var value = BigDecimal.valueOf(random.nextLong(650, 4200) * 1000 / (1 + age / 6));
-            int previousClaims = random.nextInt(100) < 72 ? 0 : random.nextInt(1, 5);
+            long segmentValue = 1_000_000L + (segment % 5) * 145_000L + (segment == 14 ? 420_000L : 0L);
+            var value = BigDecimal.valueOf((segmentValue + random.nextLong(-145, 210) * 1000)
+                    * (100 - Math.min(57, age * 4)) / 100);
+            int previousClaims = random.nextInt(100) < 79 ? 0 : random.nextInt(1, 4);
             return new Asset(vehicle, null, value, age, previousClaims, null);
         }
-        String address = "Demo " + pick(STREETS, random) + " Sokak No: " + (index + 1) + ", Daire " + random.nextInt(1, 25);
+        String address = pick(NEIGHBORHOODS, random) + " Mah., " + pick(STREETS, random)
+                + " No: " + random.nextInt(1, 118) + "/" + random.nextInt(1, 34);
         long home = repository.home(customer.id(), address, customer.city());
-        var value = BigDecimal.valueOf(random.nextLong(1800, 12_500) * 1000);
+        // Use the insured rebuilding and contents limit, rather than the sale price including land.
+        var value = BigDecimal.valueOf((random.nextLong(650, 1750) + (index % 9 == 0 ? 850 : 0)) * 1000);
         int risk = random.nextInt(100);
-        return new Asset(null, home, value, random.nextInt(0, 56), null,
-                risk < 42 ? "LOW" : risk < 82 ? "MEDIUM" : "HIGH");
+        return new Asset(null, home, value, random.nextInt(0, 46), null,
+                risk < 54 ? "LOW" : risk < 91 ? "MEDIUM" : "HIGH");
     }
 
     private BigDecimal premium(Asset asset, BigDecimal value) {
@@ -149,16 +176,46 @@ public class DemoDataGenerator {
         repository.payment(policy, amount, due, status, paid ? utc(paidOn, 13) : null);
     }
 
-    private void claim(long policy, BigDecimal value, LocalDate start, LocalDate end, LocalDate lastActivityDay,
-                       LocalDate asOf, SplittableRandom random) {
-        var lastCovered = earlier(end.minusDays(1), lastActivityDay);
+    private void claim(long policy, Asset asset, LocalDate start, LocalDate end, LocalDate lastActivityDay,
+                       LocalDate asOf, boolean cancelled, SplittableRandom random) {
+        var reportCutoff = cancelled ? lastActivityDay.minusDays(10) : lastActivityDay;
+        var lastCovered = earlier(end.minusDays(1), reportCutoff);
         var incident = start.plusDays(random.nextLong(ChronoUnit.DAYS.between(start, lastCovered) + 1));
-        var reported = earlier(incident.plusDays(random.nextInt(0, 9)), lastActivityDay);
-        var amount = value.multiply(BigDecimal.valueOf(random.nextInt(5, 96), 3)).setScale(2, RoundingMode.HALF_UP);
+        var reported = earlier(incident.plusDays(random.nextInt(0, 9)), reportCutoff);
+        int severity = random.nextInt(100);
+        int damage = severity < 66 ? random.nextInt(3, 28) : severity < 94 ? random.nextInt(28, 90)
+                : random.nextInt(90, 275);
+        var amount = asset.value().multiply(BigDecimal.valueOf(damage, 3)).setScale(2, RoundingMode.HALF_UP);
         int decision = random.nextInt(100);
-        String status = reported.plusDays(10).isAfter(asOf) || decision < 27 ? "OPEN"
+        String status = !cancelled && (reported.plusDays(10).isAfter(asOf) || decision < 24) ? "OPEN"
                 : decision < 83 ? "APPROVED" : "REJECTED";
         repository.claim(policy, incident, reported, amount, status);
+    }
+
+    private static int monthOffset(int index) {
+        int position = index * 137 % POLICIES;
+        int month = 0;
+        while (position >= MONTHLY_POLICY_COUNTS[month]) {
+            position -= MONTHLY_POLICY_COUNTS[month++];
+        }
+        return month;
+    }
+
+    private static String emailPart(String text) {
+        return Normalizer.normalize(text.toLowerCase(Locale.ROOT).replace('ı', 'i'), Normalizer.Form.NFD)
+                .replaceAll("\\p{M}+", "");
+    }
+
+    private static String vin(int index, int modelYear, SplittableRandom random) {
+        // Use a fictional manufacturer prefix and a model-year character at position 10.
+        var descriptor = new StringBuilder("ZZ7");
+        for (int i = 0; i < 6; i++) {
+            descriptor.append(VIN_CHARACTERS.charAt(random.nextInt(VIN_CHARACTERS.length())));
+        }
+        int yearCode = Math.floorMod(modelYear - 1980, MODEL_YEAR_CODES.length());
+        return descriptor.append(MODEL_YEAR_CODES.charAt(yearCode))
+                .append(VIN_CHARACTERS.charAt(random.nextInt(23)))
+                .append(String.format(Locale.ROOT, "%06d", index + 1)).toString();
     }
 
     private static LocalDate earlier(LocalDate first, LocalDate second) {
