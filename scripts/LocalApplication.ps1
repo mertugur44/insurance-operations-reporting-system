@@ -133,8 +133,8 @@ function Wait-ForApplication($process) {
     $timer = [Diagnostics.Stopwatch]::StartNew()
     while ($timer.Elapsed.TotalSeconds -lt 90 -and -not $process.HasExited) {
         try {
-            $status = Invoke-RestMethod -Uri ($url + 'api/analysis/status') -TimeoutSec 2
-            if ($status.available -is [bool] -and -not $process.HasExited) { return $status.available }
+            $status = Invoke-RestMethod -Uri ($url + 'health') -TimeoutSec 2
+            if ($status -eq 'ready' -and -not $process.HasExited) { return }
         } catch {
             # Connection failures are expected while the server is starting.
         }
@@ -144,8 +144,8 @@ function Wait-ForApplication($process) {
 }
 
 function Open-Application($process) {
-    $aiAvailable = Wait-ForApplication $process
-    Write-Host "MU Sigorta is ready at $url (PID $($process.Id), AI available: $aiAvailable)."
+    Wait-ForApplication $process
+    Write-Host "MU Sigorta is ready at $url (PID $($process.Id))."
     if (-not $NoBrowser) { Start-Process $url }
 }
 

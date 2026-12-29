@@ -26,6 +26,7 @@ import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.jdbc.support.GeneratedKeyHolder;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.web.context.WebApplicationContext;
 import org.springframework.transaction.annotation.Transactional;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -45,7 +46,12 @@ class InsuranceReportTest {
     private static final String APRIL = "2025-04-01";
     private static final String APRIL_END = "2025-04-30";
 
-    @Autowired private MockMvc mvc;
+    private MockMvc mvc;
+
+    @Autowired
+    void configureMvc(WebApplicationContext context) {
+        mvc = SecuredMvc.administrator(context);
+    }
     @Autowired private JdbcClient jdbc;
     @Autowired private AnalysisData analysisData;
 

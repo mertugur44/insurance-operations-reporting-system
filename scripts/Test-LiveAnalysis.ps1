@@ -1,14 +1,16 @@
 ﻿[CmdletBinding()]
 param(
     [ValidateRange(1, 65535)][int] $Port = 8080,
-    [switch] $PortfolioOnly
+    [switch] $PortfolioOnly,
+    [pscredential] $Credential
 )
 
 $ErrorActionPreference = 'Stop'
 $analysisUrl = "http://127.0.0.1:$Port/api/analysis"
-if (-not (Invoke-RestMethod -Uri "$analysisUrl/status" -TimeoutSec 10).available) {
-    throw 'AI is unavailable. Check the server configuration in the session that launched the application.'
-}
+. "$PSScriptRoot/Connect-Analysis.ps1"
+$login = Connect-Analysis $Port $Credential
+$headers = @{ Accept = 'text/event-stream' }
+$headers[$login.Header] = $login.Token
 
 $istanbul = [TimeZoneInfo]::FindSystemTimeZoneById('Turkey Standard Time')
 $today = [TimeZoneInfo]::ConvertTimeFromUtc([DateTime]::UtcNow, $istanbul).Date
@@ -36,7 +38,7 @@ foreach ($preset in $presets) {
         $to = $preset.To.ToString('yyyy-MM-dd', [Globalization.CultureInfo]::InvariantCulture)
         $request = @{ question = $preset.Question; from = $from; to = $to; product = $null } | ConvertTo-Json -Compress
         $response = Invoke-WebRequest -UseBasicParsing -Uri $analysisUrl -TimeoutSec 105 -Method Post `
-            -Headers @{ Accept = 'text/event-stream' } -ContentType 'application/json; charset=utf-8' `
+            -WebSession $login.Session -Headers $headers -ContentType 'application/json; charset=utf-8' `
             -Body ([Text.Encoding]::UTF8.GetBytes($request))
 
         $eventName = ''

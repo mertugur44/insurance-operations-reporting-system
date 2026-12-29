@@ -1,4 +1,5 @@
-import {data, date, escape, formError, money, monthLabel, number, refreshTime, request, title, today, workspacePath} from './workspace-api.js';
+import {data, date, escape, formError, money, monthLabel, number, refreshTime, request, title, today, workspacePath,
+    session, loadSession} from './workspace-api.js';
 import {availableActions, showRecord, workflow} from './workflows.js';
 import {renderAnalysis} from './analysis.js';
 
@@ -7,6 +8,7 @@ const notice = document.querySelector('#notice');
 const navigation = document.querySelector('#navigation');
 const menu = document.querySelector('#menu-toggle');
 const labels = {
+    audit: 'İşlem kaydı',
     dashboard: 'Genel Bakış', customers: 'Müşteriler', vehicles: 'Araçlar ve Konutlar', homes: 'Araçlar ve Konutlar',
     quotes: 'Teklifler', policies: 'Poliçeler', payments: 'Ödemeler', claims: 'Hasar Dosyaları', reports: 'Raporlar',
     analysis: 'Akıllı Analiz Merkezi'
@@ -96,6 +98,8 @@ function navigate(focus = false) {
     const signal = routeController.signal;
     const target = route();
     active = target.name;
+    if (session.role === 'CLAIMS' && !['claims', 'policies'].includes(active)) active = 'claims';
+    if (active === 'audit' && session.role !== 'ADMIN') active = 'dashboard';
     document.title = `${labels[active]} | MU Sigorta`;
     document.querySelector('#breadcrumb').textContent = labels[active];
     navigation.querySelectorAll('a').forEach(anchor => {
@@ -110,6 +114,7 @@ function navigate(focus = false) {
     if (active === 'dashboard') renderDashboard(signal);
     else if (active === 'reports') renderReports(signal);
     else if (active === 'analysis') renderAnalysis(content, signal);
+    else if (active === 'audit') renderAudit(signal);
     else renderList(active, target.query);
     if (focus) {
         content.focus();
@@ -214,7 +219,7 @@ function renderList(resource, query) {
         Object.assign(state, {q: query.get('q') || '', status: query.get('status') || '', product: '', page: 0});
     }
     tableState.set(resource, state);
-    const actions = (config.buttons || []).map(([action, label], index) =>
+    const actions = (session.role === 'CLAIMS' ? [] : config.buttons || []).map(([action, label], index) =>
         button(label, `data-workflow="${action}"`, index === config.buttons.length - 1)).join('');
     const assets = resource === 'vehicles' || resource === 'homes';
     content.innerHTML = heading(labels[resource], config.description, actions) + (assets ?
@@ -406,7 +411,7 @@ function renderReports(signal) {
         <section class="panel"><div class="panel-header"><div><h2>Aylık özetler</h2>
         <p>Seçilen aralıktaki tam aylara ait kayıtlı toplu işlem sonuçları.</p></div></div>
         <div id="monthly-data" aria-live="polite"></div></section>
-        <section class="panel"><div class="panel-header"><div><h2>Toplu işlemler</h2>
+        <section class="panel" ${session.role === 'ADMIN' ? '' : 'hidden'}><div class="panel-header"><div><h2>Toplu işlemler</h2>
         <p>Bağlı Oracle veritabanında toplu işlemleri çalıştırın.</p></div></div>
         <div class="batch-grid">${jobs.map((job, index) => `<section><h3>${escape(job.heading)}</h3><p>${escape(job.description)}</p>
             <p class="quiet" data-batch-status="${escape(job.job)}" aria-live="polite">Son çalışma bilgisi yükleniyor…</p>
@@ -525,7 +530,26 @@ function renderReports(signal) {
             loadBatchHistory();
         })));
     preview();
-    loadBatchHistory();
+    if (session.role === 'ADMIN') loadBatchHistory();
+}
+
+async function renderAudit(signal) {
+    content.innerHTML = heading('İşlem kaydı', 'Son 100 işlem') + '<section class="panel" id="audit-log"></section>';
+    const panel = document.querySelector('#audit-log');
+    try {
+        const rows = await data('/api/audit', undefined, {signal});
+        if (signal.aborted) return;
+        const actions = {QUOTE_ACCEPTED: 'Teklif kabulü', POLICY_CANCELLED: 'Poliçe iptali',
+            PAYMENT_RECEIVED: 'Tahsilat', CLAIM_DECIDED: 'Hasar kararı'};
+        panel.innerHTML = rows.length ? renderTable(rows.map(row => ({
+            ...row, occurredAt: refreshTime(row.occurredAt), actionName: actions[row.actionName] || row.actionName,
+            oldStatus: title(row.oldStatus), newStatus: title(row.newStatus)
+        })), [['occurredAt', 'Tarih'], ['actor', 'Kullanıcı'], ['actionName', 'İşlem'],
+            ['recordId', 'Kayıt no.'], ['oldStatus', 'Önceki durum'], ['newStatus', 'Yeni durum']])
+            : '<p class="state">Henüz işlem kaydı yok.</p>';
+    } catch (error) {
+        if (!signal.aborted) errorState(panel, error, () => renderAudit(signal));
+    }
 }
 
 menu.addEventListener('click', () => {
@@ -539,5 +563,21 @@ document.querySelector('.skip-link').addEventListener('click', event => {
 const workspaceDate = document.querySelector('#workspace-date');
 workspaceDate.dateTime = today();
 workspaceDate.textContent = date(workspaceDate.dateTime);
-window.addEventListener('hashchange', () => navigate(true));
-navigate();
+try {
+    const csrf = await loadSession();
+    const form = document.querySelector('#session');
+    form.elements._csrf.value = csrf.token;
+    const roles = {OPERATIONS: 'Operasyon', CLAIMS: 'Hasar Uzmanı', ADMIN: 'Yönetici'};
+    document.querySelector('#user-role').textContent = roles[session.role];
+    form.hidden = false;
+    navigation.querySelectorAll('a').forEach(link => {
+        const page = link.hash.slice(1);
+        link.hidden = session.role === 'CLAIMS' ? !['claims', 'policies'].includes(page)
+            : page === 'audit' && session.role !== 'ADMIN';
+    });
+    if (session.role === 'CLAIMS') navigation.querySelectorAll('.nav-label').forEach(label => label.hidden = true);
+    window.addEventListener('hashchange', () => navigate(true));
+    navigate();
+} catch (error) {
+    content.textContent = error.message;
+}

@@ -4,21 +4,33 @@ export function escape(value) {
     })[character]);
 }
 
+export let session;
+let csrfToken;
+
+export async function loadSession() {
+    session = await data('/api/session');
+    csrfToken = await data('/csrf');
+    return csrfToken;
+}
+
 export async function request(path, body, options = {}) {
     let response;
     try {
         response = await fetch(path, body === undefined ? options : {
-            ...options, method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)
+            ...options, method: 'POST', headers: {'Content-Type': 'application/json',
+                [csrfToken.headerName]: csrfToken.token}, body: JSON.stringify(body)
         });
     } catch (error) {
         if (error.name === 'AbortError') throw error;
         throw new Error('Sunucuya bağlanılamadı. Uygulamanın çalıştığından emin olun.');
     }
     if (!response.ok) {
+        if (response.status === 401) location.replace('/login.html');
         const problem = await response.json().catch(() => ({}));
         const detail = problem.detail || problem.message;
         const fallback = {
             400: 'Girilen bilgileri kontrol edin.',
+            403: 'Bu işlem için yetkiniz yok veya oturumunuz sona erdi.',
             404: 'İstenen kayıt bulunamadı.',
             409: 'Kayıt bu işleme uygun değil. Güncel durumunu kontrol edin.',
             502: 'Eski sistemin SOAP hizmetine erişilemedi.',
@@ -41,6 +53,7 @@ export function workspacePath(resource, params = {}) {
 export const locale = 'tr-TR';
 export const number = new Intl.NumberFormat(locale, {maximumFractionDigits: 0});
 const labels = {
+    STARTED: 'Başladı', COMPLETED: 'Tamamlandı',
     VEHICLE: 'Araç', HOME: 'Konut', OFFERED: 'Sunuldu', ACCEPTED: 'Kabul edildi', DRAFT: 'Taslak',
     ACTIVE: 'Aktif', EXPIRING: '30 gün içinde sona erecek', EXPIRED: 'Süresi doldu', CANCELLED: 'İptal edildi',
     PENDING: 'Ödeme bekliyor', OVERDUE: 'Gecikmiş', COLLECTIBLE: 'Gecikmiş, tahsil edilebilir', PAID: 'Tahsil edildi',
@@ -97,6 +110,10 @@ export function formError(form) {
 }
 
 const errorLabels = new Map([
+    ['An active policy overlaps this coverage period', 'Bu varlığın aynı dönemde geçerli bir poliçesi var.'],
+    ['Non-rejected claims would exceed the insured value', 'Hasar toplamı sigorta bedelini aşamaz.'],
+    ['The policy has no recorded insured value', 'Poliçede sigorta bedeli kayıtlı değil.'],
+    ['A rejection reason is required', 'Ret gerekçesi girin.'],
     ['Legacy customer lookup failed', 'Eski sistemden müşteri bilgisi alınamadı.'],
     ['Legacy customer name is blank or exceeds 150 characters', 'Eski sistemdeki müşteri adı boş veya 150 karakterden uzun.'],
     ['A vehicle with this VIN already exists', 'Bu şasi numarasıyla kayıtlı bir araç zaten var.'],

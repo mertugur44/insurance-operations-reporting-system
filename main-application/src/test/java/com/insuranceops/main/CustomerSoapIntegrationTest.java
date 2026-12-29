@@ -36,7 +36,10 @@ class CustomerSoapIntegrationTest {
     static void startLegacyService() {
         legacy = new SpringApplicationBuilder(LegacySoapServiceApplication.class)
                 .web(WebApplicationType.SERVLET)
-                .run("--server.address=127.0.0.1", "--server.port=0");
+                .run("--server.address=127.0.0.1", "--server.port=0",
+                        "--spring.autoconfigure.exclude=org.springframework.boot.security.autoconfigure.web.servlet.ServletWebSecurityAutoConfiguration,"
+                                + "org.springframework.boot.security.autoconfigure.web.servlet.SecurityFilterAutoConfiguration,"
+                                + "org.springframework.boot.jdbc.autoconfigure.DataSourceAutoConfiguration");
         int port = ((WebServerApplicationContext) legacy).getWebServer().getPort();
         endpoint = "http://127.0.0.1:" + port + "/ws";
     }

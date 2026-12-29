@@ -3,6 +3,7 @@ package com.insuranceops.main.batch;
 import java.time.LocalDate;
 import java.util.function.ToIntFunction;
 
+import com.insuranceops.main.audit.AuditLog;
 import org.springframework.batch.core.job.Job;
 import org.springframework.batch.core.job.builder.JobBuilder;
 import org.springframework.batch.core.job.parameters.InvalidJobParametersException;
@@ -26,9 +27,11 @@ class InsuranceBatchJobs {
     private final JobRepository jobs;
     private final PlatformTransactionManager transactions;
     private final BatchOperationsRepository operations;
+    private final AuditLog audit;
 
     InsuranceBatchJobs(JobRepository jobs, PlatformTransactionManager transactions,
-                       BatchOperationsRepository operations) {
+                       BatchOperationsRepository operations, AuditLog audit) {
+        this.audit = audit;
         this.jobs = jobs;
         this.transactions = transactions;
         this.operations = operations;
@@ -75,8 +78,10 @@ class InsuranceBatchJobs {
 
     private Step step(String name, ToIntFunction<LocalDate> operation) {
         return new StepBuilder(name, jobs).tasklet((contribution, chunkContext) -> {
-            var period = contribution.getStepExecution().getJobExecution().getJobParameters().getLocalDate(PERIOD);
+            var execution = contribution.getStepExecution().getJobExecution();
+            var period = execution.getJobParameters().getLocalDate(PERIOD);
             contribution.incrementWriteCount(operation.applyAsInt(period));
+            audit.record("BATCH:" + name, execution.getId(), "STARTED", "COMPLETED");
             return RepeatStatus.FINISHED;
         }, transactions).build();
     }

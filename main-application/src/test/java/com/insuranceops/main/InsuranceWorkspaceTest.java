@@ -9,10 +9,12 @@ import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.web.context.WebApplicationContext;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 import static org.hamcrest.Matchers.greaterThanOrEqualTo;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -24,13 +26,18 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @Transactional
 @EnabledIfSystemProperty(named = "oracle.tests", matches = "true")
 class InsuranceWorkspaceTest {
-    @Autowired private MockMvc mvc;
+    private MockMvc mvc;
+
+    @Autowired
+    void configureMvc(WebApplicationContext context) {
+        mvc = SecuredMvc.administrator(context);
+    }
     @Autowired private JdbcTemplate jdbc;
 
     @Test
     void searchesAndPaginatesTheSameOracleCustomersAcrossStableSorts() throws Exception {
         for (String name : new String[]{"WorkspaceTest Deniz", "WorkspaceTest Ece", "WorkspaceTest Ada"}) {
-            mvc.perform(post("/api/customers").contentType(MediaType.APPLICATION_JSON)
+            mvc.perform(post("/api/customers").with(csrf()).contentType(MediaType.APPLICATION_JSON)
                     .content("{\"fullName\":\"" + name + "\"}")).andExpect(status().isCreated());
         }
         mvc.perform(get("/api/workspace/customers").param("q", "workspacetest")
@@ -75,9 +82,13 @@ class InsuranceWorkspaceTest {
     @Test
     @Transactional(propagation = Propagation.NOT_SUPPORTED)
     void showsLatestExecutionAndWrittenRowsAfterManualRun() throws Exception {
-        mvc.perform(post("/api/workspace/batch").contentType(MediaType.APPLICATION_JSON)
+        var result = mvc.perform(post("/api/workspace/batch").with(csrf()).contentType(MediaType.APPLICATION_JSON)
                         .content("{\"job\":\"overdue-payments\",\"period\":\"1800-01-01\"}"))
-                .andExpect(status().isOk()).andExpect(jsonPath("$.rowsWritten.mark-overdue-payments").value(0));
+                .andExpect(status().isOk()).andExpect(jsonPath("$.rowsWritten.mark-overdue-payments").value(0)).andReturn();
+        Number execution = com.jayway.jsonpath.JsonPath.read(result.getResponse().getContentAsString(), "$.executionId");
+        org.assertj.core.api.Assertions.assertThat(jdbc.queryForObject("""
+                SELECT actor FROM operation_audit WHERE record_id = ? AND action_name = 'BATCH:mark-overdue-payments'
+                """, String.class, execution.longValue())).isEqualTo("test-admin");
         mvc.perform(get("/api/workspace/batch")).andExpect(status().isOk())
                 .andExpect(jsonPath("$[?(@.job == 'overdue-payments')].status").value("COMPLETED"))
                 .andExpect(jsonPath("$[?(@.job == 'overdue-payments')].rowsWritten").value(0))
@@ -90,7 +101,7 @@ class InsuranceWorkspaceTest {
                 "{\"job\":\"unknown\",\"period\":\"2002-02\"}",
                 "{\"job\":\"monthly-summary\",\"period\":\"2002-02-10\"}",
                 "{\"job\":\"policy-expiration\",\"period\":\"9999-01-01\"}"}) {
-            mvc.perform(post("/api/workspace/batch").contentType(MediaType.APPLICATION_JSON).content(body))
+            mvc.perform(post("/api/workspace/batch").with(csrf()).contentType(MediaType.APPLICATION_JSON).content(body))
                     .andExpect(status().isBadRequest());
         }
     }

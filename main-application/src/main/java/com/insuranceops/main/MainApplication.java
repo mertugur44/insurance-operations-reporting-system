@@ -5,6 +5,7 @@ import java.util.Locale;
 
 import com.insuranceops.main.batch.BatchCommand;
 import com.insuranceops.main.demo.DemoDataCommand;
+import com.insuranceops.main.security.DemoUsers;
 import org.springframework.boot.DefaultApplicationArguments;
 import org.springframework.boot.WebApplicationType;
 import org.springframework.boot.autoconfigure.SpringBootApplication;
@@ -27,11 +28,16 @@ public class MainApplication {
         boolean batch = arguments.containsOption("batch-job");
         boolean demo = arguments.containsOption("demo-data");
         var application = new SpringApplicationBuilder(MainApplication.class).web(WebApplicationType.NONE);
-        if (batch || demo) {
+        boolean users = arguments.containsOption("demo-users");
+        if (batch || demo || users) {
             application.profiles("oracle");
         }
         try (var context = application.run(args)) {
             var environment = context.getEnvironment();
+            if (users) {
+                context.getBean(DemoUsers.class).create();
+                return;
+            }
             if (demo) {
                 context.getBean(DemoDataCommand.class).run(environment);
                 return;
