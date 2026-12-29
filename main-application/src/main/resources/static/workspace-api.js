@@ -101,7 +101,7 @@ const errorLabels = new Map([
     ['Legacy customer name is blank or exceeds 150 characters', 'Eski sistemdeki müşteri adı boş veya 150 karakterden uzun.'],
     ['A vehicle with this VIN already exists', 'Bu şasi numarasıyla kayıtlı bir araç zaten var.'],
     ['Coverage end must be after coverage start', 'Teminat bitiş tarihi başlangıç tarihinden sonra olmalıdır.'],
-    ['Only offered quotes can be accepted', 'Yalnızca sunulmuş teklifler kabul edilebilir.'],
+    ['Only valid offered quotes can be accepted', 'Yalnızca geçerlilik süresi dolmamış teklifler kabul edilebilir.'],
     ['Policy issuance conflicts with an existing policy', 'Bu teklif için zaten bir poliçe düzenlenmiş.'],
     ['Only active policies can be cancelled', 'Yalnızca aktif poliçeler iptal edilebilir.'],
     ['Scheduled payments would exceed the policy premium', 'Planlanan ödemelerin toplamı poliçe primini aşamaz.'],

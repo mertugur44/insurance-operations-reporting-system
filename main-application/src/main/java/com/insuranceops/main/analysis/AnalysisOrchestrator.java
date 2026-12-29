@@ -38,19 +38,17 @@ final class AnalysisOrchestrator {
             return Result.status(Status.INVALID_REQUEST, null);
         }
         var scope = new Scope(request.from(), request.to(), request.product(), LocalDate.now(ZoneId.of("Europe/Istanbul")));
-        String concepts = AnalysisQuestion.concepts(request.question());
-        if (concepts.isEmpty()) return Result.status(Status.UNSUPPORTED, scope);
+        String question = AnalysisQuestion.prepare(request.question());
+        if (question.isEmpty()) return Result.status(Status.UNSUPPORTED, scope);
         var session = new Session(available.get(), progress);
         try {
             progress.accept(new Step(Stage.ANALYSIS_STARTED, null));
-            var preset = AnalysisQuestion.preset(request.question());
-            boolean requiresComparison = AnalysisQuestion.requiresPortfolioComparison(request.question(), concepts, preset);
-            if (preset == null) preset = AnalysisQuestion.singleTool(concepts, requiresComparison);
-            var findings = analysis.analyze(session, concepts, scope, preset, requiresComparison, progress);
+            var preset = AnalysisQuestion.preset(question);
+            var findings = analysis.analyze(session, question, scope, preset, progress);
             if (findings.status() != Status.COMPLETED) return Result.status(findings.status(), scope);
             progress.accept(new Step(Stage.ANALYSIS_VALIDATED, null));
             progress.accept(new Step(Stage.REPORTING_STARTED, null));
-            var report = reporting.report(session, concepts, scope, findings.observations(), findings.requiredFinding(),
+            var report = reporting.report(session, question, scope, findings.observations(), findings.requiredFinding(),
                     findings.portfolioMetrics());
             progress.accept(new Step(Stage.REPORTING_COMPLETED, null));
             return report;

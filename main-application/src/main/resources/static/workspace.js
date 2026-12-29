@@ -341,12 +341,44 @@ function bindRows(container, resource, rows, columns, done) {
 
 const jobs = [
     {job: 'policy-expiration', heading: 'Poliçe sürelerini kontrol et',
-        description: 'Süresi dolan poliçeleri günceller, 30 gün içinde dolacakları kaydeder.'},
+        description: 'Süresi dolan poliçe ve teklifleri günceller, 30 gün içinde dolacak poliçeleri kaydeder.'},
     {job: 'overdue-payments', heading: 'Gecikmiş ödemeleri işaretle',
         description: 'Seçilen tarihten önce vadesi dolan ödenmemiş taksitleri günceller.'},
     {job: 'monthly-summary', heading: 'Aylık özeti güncelle',
         description: 'Seçilen ayın poliçe, ödeme ve hasar toplamlarını yeniden hesaplar.'}
 ];
+const batchStatuses = {
+    COMPLETED: 'Tamamlandı',
+    STARTING: 'Başlatılıyor',
+    STARTED: 'Çalışıyor',
+    STOPPING: 'Durduruluyor',
+    STOPPED: 'Durduruldu',
+    FAILED: 'Başarısız',
+    ABANDONED: 'Yarıda kaldı',
+    UNKNOWN: 'Bilinmiyor'
+};
+
+function batchTime(value) {
+    if (!value) return 'Bilinmiyor';
+    return Number.isNaN(new Date(value).getTime()) ? 'Bilinmiyor' : refreshTime(value);
+}
+
+function batchStatusLabel(status) {
+    if (typeof status !== 'string' || !status) return 'Bilinmiyor';
+    return batchStatuses[status.toUpperCase()] || status;
+}
+
+function formatBatchExecution(entry) {
+    if (!entry) return 'Henüz çalışma kaydı yok.';
+    const parts = [
+        `Son çalışma ${batchTime(entry.startedAt)}`,
+        batchStatusLabel(entry.status)
+    ];
+    if (typeof entry.rowsWritten === 'number' && Number.isFinite(entry.rowsWritten)) {
+        parts.push(`${number.format(entry.rowsWritten)} kayıt`);
+    }
+    return parts.join(' · ');
+}
 
 let reportFilters;
 let reportDetail = 'DETAILED';
@@ -376,12 +408,18 @@ function renderReports(signal) {
         <div id="monthly-data" aria-live="polite"></div></section>
         <section class="panel"><div class="panel-header"><div><h2>Toplu işlemler</h2>
         <p>Bağlı Oracle veritabanında toplu işlemleri çalıştırın.</p></div></div>
-        <div class="batch-grid">${jobs.map((job, index) => `<section><h3>${job.heading}</h3><p>${job.description}</p>
+        <div class="batch-grid">${jobs.map((job, index) => `<section><h3>${escape(job.heading)}</h3><p>${escape(job.description)}</p>
+            <p class="quiet" data-batch-status="${escape(job.job)}" aria-live="polite">Son çalışma bilgisi yükleniyor…</p>
             ${button('İşlemi ayarla', `data-batch="${index}"`)}</section>`).join('')}</div></section></div>`;
     const form = document.querySelector('#report-filters');
     const target = document.querySelector('#monthly-data');
     const reportError = document.querySelector('#report-error');
+    const batchStatusNodes = new Map(jobs.map(job => [
+        job.job,
+        content.querySelector(`[data-batch-status="${job.job}"]`)
+    ]));
     let revision = 0;
+    let batchRevision = 0;
     function filter() {
         const validationError = formError(form);
         if (validationError) {
@@ -453,9 +491,41 @@ function renderReports(signal) {
             control.textContent = label;
         }
     }));
+    async function loadBatchHistory() {
+        if (signal.aborted) return;
+        const currentRevision = ++batchRevision;
+        batchStatusNodes.forEach(node => {
+            if (node) node.textContent = 'Son çalışma bilgisi yükleniyor…';
+        });
+        try {
+            const rows = await data('/api/workspace/batch', undefined, {signal});
+            if (signal.aborted || currentRevision !== batchRevision) return;
+            const byJob = new Map();
+            if (Array.isArray(rows)) {
+                for (const row of rows) {
+                    if (row && typeof row.job === 'string' && !byJob.has(row.job)) {
+                        byJob.set(row.job, row);
+                    }
+                }
+            }
+            batchStatusNodes.forEach((node, jobName) => {
+                if (node) node.textContent = formatBatchExecution(byJob.get(jobName));
+            });
+        } catch (error) {
+            if (signal.aborted || currentRevision !== batchRevision) return;
+            batchStatusNodes.forEach(node => {
+                if (node) node.textContent = 'Son çalışma bilgisi alınamadı.';
+            });
+        }
+    }
     content.querySelectorAll('[data-batch]').forEach(control => control.addEventListener('click', () =>
-        workflow('batch', 'reports', jobs[Number(control.dataset.batch)], message => { notify(message); preview(); })));
+        workflow('batch', 'reports', {...jobs[Number(control.dataset.batch)], refreshHistory: loadBatchHistory}, message => {
+            notify(message);
+            preview();
+            loadBatchHistory();
+        })));
     preview();
+    loadBatchHistory();
 }
 
 menu.addEventListener('click', () => {

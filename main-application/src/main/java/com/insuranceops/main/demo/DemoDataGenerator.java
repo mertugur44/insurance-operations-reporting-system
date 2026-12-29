@@ -12,6 +12,7 @@ import java.util.Locale;
 import java.util.SplittableRandom;
 
 import com.insuranceops.main.PremiumCalculator;
+import com.insuranceops.main.operations.QuoteValidity;
 import org.springframework.context.annotation.Profile;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -104,7 +105,7 @@ public class DemoDataGenerator {
                 var offerOn = issueDay.minusDays(1);
                 var alternative = asset.value().multiply(new BigDecimal("0.90"));
                 quote(asset, alternative, premium(asset, alternative), offerOn,
-                        offerOn.plusDays(45).isBefore(asOf) ? "EXPIRED" : "OFFERED");
+                        QuoteValidity.expired(offerOn, asOf) ? "EXPIRED" : "OFFERED");
             }
 
             int termMonths = i % 5 == 0 ? 6 : 12;

@@ -9,6 +9,7 @@ import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 import static org.hamcrest.Matchers.greaterThanOrEqualTo;
@@ -69,6 +70,18 @@ class InsuranceWorkspaceTest {
         mvc.perform(get("/api/workspace/monthly").param("from", "2002-02-01").param("to", "2002-02-28")
                         .param("product", "VEHICLE"))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.length()").value(0));
+    }
+
+    @Test
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
+    void showsLatestExecutionAndWrittenRowsAfterManualRun() throws Exception {
+        mvc.perform(post("/api/workspace/batch").contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"job\":\"overdue-payments\",\"period\":\"1800-01-01\"}"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.rowsWritten.mark-overdue-payments").value(0));
+        mvc.perform(get("/api/workspace/batch")).andExpect(status().isOk())
+                .andExpect(jsonPath("$[?(@.job == 'overdue-payments')].status").value("COMPLETED"))
+                .andExpect(jsonPath("$[?(@.job == 'overdue-payments')].rowsWritten").value(0))
+                .andExpect(jsonPath("$[?(@.job == 'overdue-payments')].startedAt").exists());
     }
 
     @Test

@@ -39,6 +39,7 @@ class InsuranceBatchJobs {
         return job(POLICY_EXPIRATION)
                 .start(step("expire-policies", operations::expirePolicies))
                 .next(step("record-expiration-candidates", operations::recordUpcomingExpirations))
+                .next(step("expire-quotes", operations::expireQuotes))
                 .build();
     }
 

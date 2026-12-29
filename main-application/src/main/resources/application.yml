@@ -4,6 +4,12 @@ spring:
       enabled: false
     jdbc:
       initialize-schema: never
+insurance:
+  schedule:
+    enabled: ${INSURANCE_SCHEDULE_ENABLED:true}
+    policy-time: "${INSURANCE_POLICY_TIME:01:00}"
+    payments-time: "${INSURANCE_PAYMENTS_TIME:02:00}"
+    monthly-time: "${INSURANCE_MONTHLY_TIME:03:00}"
 analysis:
   enabled: ${INSURANCE_AI_ENABLED:false}
   account-id: ${CLOUDFLARE_ACCOUNT_ID:}

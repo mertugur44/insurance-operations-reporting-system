@@ -58,21 +58,21 @@ The application manages the insurance lifecycle from customer registration to po
 
 Insurance premiums are calculated through the Oracle `insurance_premium` **PL/SQL package**, using insured values, product-specific rates, and risk factors.
 
-Quote acceptance and policy issuance are handled transactionally. Payment and claim operations enforce business rules and policy coverage constraints.
+Quote acceptance and policy issuance share a transaction. An offer remains valid through the 45th calendar day after creation in Istanbul. The acceptance query checks the deadline even if the nightly job has yet to run.
 
 ## Batch Processing
 
-**Spring Batch** automates recurring insurance operations and maintains execution history in Oracle.
+Spring Batch runs three jobs in server mode. Times use `Europe/Istanbul`.
 
-| Batch Job | Description |
-| --- | --- |
-| Policy Expiration | Updates expired policies and identifies upcoming expirations |
-| Overdue Payments | Identifies and updates overdue installments |
-| Monthly Summary | Generates monthly operational summaries by product and currency |
+| Job | Default schedule | Environment variable |
+| --- | --- | --- |
+| Policy and offer expiration | Daily at 01:00 | `INSURANCE_POLICY_TIME` |
+| Overdue installments | Daily at 02:00 | `INSURANCE_PAYMENTS_TIME` |
+| Previous month's summary | First day of each month at 03:00 | `INSURANCE_MONTHLY_TIME` |
 
-Batch jobs can be executed through the application interface or command line.
+Set the times in `HH:mm` format before starting the server. Set `INSURANCE_SCHEDULE_ENABLED=false` to disable automatic runs. On first activation each job starts with its most recent due period. Oracle stores the next period so the server can process missed periods on restart.
 
-Monthly summaries include refresh timestamps for tracking data freshness. Repeated executions preserve data consistency and prevent duplicate summary records.
+Scheduled runs use a stable job identity for each period. The Reports page shows the last start time, status and number of rows written. Operators can rerun a period from the page or the command line. The expiration job also records policies ending within 30 days.
 
 ## Operational Reporting
 
@@ -136,18 +136,9 @@ Reporting Agent
 Validated Analysis Report
 ```
 
-The workflow combines:
+The five presets specify a tool. For a free-form question, the model reads the filtered Turkish text and can choose up to three read-only tools. The server checks tool names and arguments, applies the selected dates and product, and verifies every finding against Oracle data. The reporting agent ranks findings and selects recommendations from server-defined options.
 
-- Natural Language Understanding (NLU)
-- Intent recognition
-- Tool Calling / Function Calling
-- Structured model responses
-- Evidence-based analysis
-- Server-controlled query filters
-- Numerical and comparison validation
-- Unsupported request handling
-
-Numerical calculations and comparisons are performed using Oracle-backed evidence. The AI agents interpret validated results and generate operational recommendations.
+The application rejects requests for personal records and masks recognized identifiers such as email addresses, phone numbers, Turkish ID numbers, IBANs and policy references before sending text to the provider. Avoid entering personal details in free text.
 
 Analysis progress and results are delivered to the user interface through **Server-Sent Events (SSE)**.
 
@@ -225,49 +216,36 @@ Repeated initialization preserves existing records without duplicating the portf
 
 ## Testing and Quality Assurance
 
-The project includes automated unit, integration, regression, database, SOAP contract, and AI evaluation tests.
+The local test suite covers the SOAP contract, PL/SQL premiums, policy issuance, batch jobs, report exports and AI response validation. The summary report uses two Oracle queries for currency totals and monthly snapshots.
 
-Testing covers:
-
-- SOAP communication and XML schema validation
-- Oracle database operations and PL/SQL calculations
-- REST API and business rule validation
-- Transactional policy issuance
-- Payment and claim operations
-- Spring Batch execution
-- Excel and PDF report generation
-- AI tool selection and evidence validation
-- Natural-language query evaluation
-- Application startup and configuration
-
-### Test Results
-
-| Verification | Result |
+| Check | Result |
 | --- | --- |
-| Automated Maven Tests | 113 passed, 2 skipped, 0 failures |
-| SOAP Integration Tests | 7/7 passed |
-| SoapUI Contract Tests | 6/6 passed |
-| Excel and PDF Export Checks | 4/4 passed |
-| Scripted LLM Evaluation | 30/30 passed |
-| Live AI Preset Evaluation | 5/5 passed |
-| Live Natural-Language Evaluation | 30/30 passed |
+| Maven verification | 122 passed, 3 opt-in checks skipped, 0 failures |
+| SOAP integration | 7/7 |
+| Batch, workflow and workspace checks | 19/19 |
+| Scripted assistant evaluation | 30/30 |
+| Live regression | 27/30 on the current build |
+| Live presets | 4/5 on the preceding build |
 
-### LLM Evaluation
+### Assistant evaluation
 
-A dedicated [30-query evaluation dataset](scripts/analysis-evaluation.json) covers Turkish natural-language questions, synonyms, spelling mistakes, informal expressions, ambiguous requests, and out-of-domain queries.
+The [30-question regression set](scripts/analysis-evaluation.json) is used during development. Its scripted model returns the expected tool and selects evidence from Oracle, exercising the integration and validation paths. Earlier live runs recorded 30/30 and 5/5 presets.
 
-| Evaluation Criterion | Result |
-| --- | ---: |
-| Overall Success | **30/30** |
-| Intent Recognition | 30/30 |
-| Tool Selection | 25/25 |
-| Numerical Accuracy | 25/25 |
-| Response Relevance | 25/25 |
-| Appropriate Rejection | 5/5 |
+The latest live run failed on policy counts (truncated tool response), collected amounts (invalid JSON) and renewals (provider timeout). The previous preset run rejected the monthly findings. The final preset check is pending.
 
-The live Gemma 4 evaluation achieved **30/30 successful cases in two recorded runs**.
+The separate 40-question evaluation uses a fixed synthetic Oracle dataset and Gemma 4. A pass requires all expected tools and metrics, verified numbers and a relevant response. Ambiguous, unrelated and personal-data requests must be rejected without a tool call.
 
-A separate five-preset evaluation achieved an average response time of **3.12 seconds**.
+| Question type | Original assistant | Updated assistant |
+| --- | ---: | ---: |
+| Everyday language | 2/12 | Pending |
+| Spelling errors | 2/8 | Pending |
+| Multiple topics | 0/8 | Pending |
+| Ambiguous | 6/6 | Pending |
+| Out of scope | 4/4 | Pending |
+| Personal data requests | 1/2 | Pending |
+| Total | 15/40 | Pending |
+
+The original assistant missed requests for contract counts and returned only claims for a combined collections and claims question. The updated run is awaiting confirmation of the available free quota.
 
 ## Continuous Integration
 
@@ -389,10 +367,10 @@ Restart the application after configuration.
 
 ## Running Tests
 
-Run the Maven test suite:
+Run the Maven test suite against an isolated Oracle instance:
 
 ```powershell
-mvn -B -ntp verify
+mvn -B -ntp verify "-Doracle.tests=true" "-Dbatch.tests=true" "-Ddemo.tests=true"
 ```
 
 With an AI-enabled application and a seeded Oracle database, run the live evaluations:
@@ -402,7 +380,7 @@ With an AI-enabled application and a seeded Oracle database, run the live evalua
 .\scripts\Test-AnalysisEvaluation.ps1 -Live -Port 8080 -OraclePort 1524
 ```
 
-Oracle integration tests should be executed against an isolated test database.
+Use the same seeded Oracle database for the application and the evaluation. Live calls consume the provider quota.
 
 ## Repository Structure
 

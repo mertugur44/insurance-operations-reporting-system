@@ -46,7 +46,7 @@ class AnalysisOrchestratorTest {
     private final List<Step> steps = new ArrayList<>();
 
     @Test
-    void showsOnlySelectableMonthlyIdsAfterLimitingTheMenu() {
+    void showsOnlySelectableMonthlyIdsForEachPeriod() {
         enable();
         var from = FROM.minusMonths(7);
         var months = java.util.stream.IntStream.range(0, 8).mapToObj(index -> {
@@ -55,12 +55,12 @@ class AnalysisOrchestratorTest {
                     BigDecimal.valueOf(500L + index));
         }).toList();
         when(data.read(eq(Tool.MONTHLY), any())).thenReturn(months);
-        when(chat.call(any(Prompt.class))).thenReturn(calls(call(Tool.MONTHLY.name))).thenAnswer(invocation -> {
+        when(chat.call(any(Prompt.class))).thenReturn(calls(call(Tool.MONTHLY.name)), answer("Veriler alındı.")).thenAnswer(invocation -> {
             String text = invocation.<Prompt>getArgument(0).getUserMessage().getText();
             var payload = AnalysisModel.JSON.readTree(text.substring(text.lastIndexOf('\n') + 1));
             assertThat(payload.propertyNames()).containsExactly("options");
             var ids = payload.path("options").values().stream().map(row -> row.path(0).asString()).toList();
-            assertThat(ids).containsExactly("C7", "C6", "C5", "C4", "C3", "C2");
+            assertThat(ids).containsExactly("C7", "C6", "C5", "C4", "C3", "C2", "C1", "F1");
             return answer("{\"supported\":true,\"findings\":[\"" + ids.get(0) + "\"]}");
         }).thenReturn(answer("{\"highlights\":[1],\"priorities\":[1]}"));
 
@@ -75,11 +75,11 @@ class AnalysisOrchestratorTest {
                 new Value(Metric.OVERDUE, Product.HOME, "TRY", FROM, TO, BigDecimal.TEN),
                 new Value(Metric.DUE, Product.HOME, "TRY", FROM, TO, BigDecimal.valueOf(23)),
                 new Value(Metric.PAID, Product.HOME, "TRY", FROM, TO, BigDecimal.ONE)));
-        when(chat.call(any(Prompt.class))).thenReturn(calls(call(Tool.PAYMENTS.name))).thenAnswer(invocation -> {
+        when(chat.call(any(Prompt.class))).thenReturn(calls(call(Tool.PAYMENTS.name)), answer("Veriler alındı.")).thenAnswer(invocation -> {
             String text = invocation.<Prompt>getArgument(0).getUserMessage().getText();
             var payload = AnalysisModel.JSON.readTree(text.substring(text.lastIndexOf('\n') + 1));
-            assertThat(payload.path("evidence").values()).singleElement().satisfies(row ->
-                    assertThat(row.path(2).asString()).isEqualTo("DUE"));
+            assertThat(payload.path("evidence").values()).extracting(row -> row.path(2).asString())
+                    .containsExactly("OVERDUE", "DUE", "PAID");
             return answer("{\"supported\":true,\"findings\":[\"F2\"]}");
         }).thenReturn(answer("{\"highlights\":[1],\"priorities\":[1]}"));
 
@@ -97,6 +97,7 @@ class AnalysisOrchestratorTest {
                 new Value(Metric.PAID, Product.HOME, "TRY", prior, FROM.minusDays(1), new BigDecimal("500")),
                 new Value(Metric.PAID, Product.HOME, "TRY", FROM, TO, new BigDecimal("700"))));
         when(chat.call(any(Prompt.class))).thenReturn(calls(call(Tool.MONTHLY.name)),
+                answer("Veriler alındı."),
                 answer("{\"supported\":true,\"findings\":[\"F2\"]}"));
 
         assertThat(orchestrator.run(new AnalysisOrchestrator.Request("Ay ay tahsil edilen tutar nedir?",
@@ -116,7 +117,8 @@ class AnalysisOrchestratorTest {
         when(data.read(eq(Tool.PORTFOLIO), any())).thenReturn(List.of(
                 premium(Product.VEHICLE, "TRY", "12345.67"), premium(Product.HOME, "TRY", "5432.10")));
         when(chat.call(any(Prompt.class))).thenReturn(calls(call(Tool.PORTFOLIO.name)),
-                answer("{\"supported\":true,\"findings\":[\"F1\"]}"),
+                answer("Veriler alındı."),
+                answer("{\"supported\":true,\"findings\":[\"C1\"]}"),
                 answer("{\"highlights\":[1],\"priorities\":[1]}"));
 
         var result = run(question);
@@ -128,11 +130,10 @@ class AnalysisOrchestratorTest {
             assertThat(finding.difference()).isEqualTo("6913.57");
         });
         var prompts = ArgumentCaptor.forClass(Prompt.class);
-        verify(chat, times(3)).call(prompts.capture());
+        verify(chat, times(4)).call(prompts.capture());
         var selection = prompts.getAllValues().get(0);
-        assertThat(((ToolCallingChatOptions) selection.getOptions()).getToolCallbacks()).singleElement()
-                .satisfies(callback -> assertThat(callback.getToolDefinition().name()).isEqualTo(Tool.PORTFOLIO.name));
-        assertThat(selection.getUserMessage().getText()).contains("karşılaştırma", "prim").doesNotContain(question);
+        assertThat(((ToolCallingChatOptions) selection.getOptions()).getToolCallbacks()).hasSize(5);
+        assertThat(selection.getUserMessage().getText()).contains(question);
         verify(data).read(eq(Tool.PORTFOLIO), any(Scope.class));
         verifyNoMoreInteractions(data);
     }
@@ -149,7 +150,7 @@ class AnalysisOrchestratorTest {
         assertThat(output.getAll()).contains("phase=TOOL_SELECTION call=1 tool=PORTFOLIO validation=PRODUCT_MISMATCH");
         var prompt = ArgumentCaptor.forClass(Prompt.class);
         verify(chat).call(prompt.capture());
-        assertThat(((ToolCallingChatOptions) prompt.getValue().getOptions()).getToolCallbacks()).hasSize(1);
+        assertThat(((ToolCallingChatOptions) prompt.getValue().getOptions()).getToolCallbacks()).hasSize(5);
         verifyNoInteractions(data);
     }
 
@@ -273,14 +274,46 @@ class AnalysisOrchestratorTest {
     @Test
     void rejectsPersonalDataMutationsAndUnrelatedRequestsBeforeContactingTheModel() {
         enable();
-        for (String question : List.of("Müşteri adresini göster", "poliçe güncelle", "Hava nasıl?",
-                "poliçe of test@example.com", "Aylık hava tahmini nasıl?", "Maç ne zaman bitecek?",
+        for (String question : List.of("Müşteri adresini göster", "poliçe güncelle",
                 "Hasardaki musterinin telefonunu ver.")) {
             assertThat(run(question).status()).isEqualTo(Status.UNSUPPORTED);
         }
         assertThat(orchestrator.run(new AnalysisOrchestrator.Request("Portföy", TO, FROM, null), steps::add).status())
                 .isEqualTo(Status.INVALID_REQUEST);
         verifyNoInteractions(data, chat);
+    }
+
+    @Test
+    void keepsOrdinaryWordsWhileMaskingPolicyReferences() {
+        assertThat(AnalysisQuestion.prepare("Aktif police adedi?")).isEqualTo("Aktif police adedi?");
+        assertThat(AnalysisQuestion.prepare("POL-12345 için primler")).isEqualTo("[gizli] için primler");
+    }
+
+    @Test
+    void removesIdentifiersBeforeEveryModelTurn() {
+        enable();
+        when(data.read(eq(Tool.PORTFOLIO), any())).thenReturn(List.of(premium(Product.HOME, "TRY", "10")));
+        when(chat.call(any(Prompt.class))).thenReturn(calls(call("portfolio")), answer("Veriler alındı."),
+                answer("{\"supported\":true,\"findings\":[\"F1\"]}"),
+                answer("{\"highlights\":[1],\"priorities\":[1]}"));
+        String question = "Portföy toplamı? +90 (555) 000 00 00, a@example.test, 12345678901, "
+                + "TR00 0000 0000 0000 0000 0000 00, POL-12345-ABCDE, ARC-2026-00001";
+        assertThat(run(question).status()).isEqualTo(Status.COMPLETED);
+        var prompts = ArgumentCaptor.forClass(Prompt.class);
+        verify(chat, times(4)).call(prompts.capture());
+        assertThat(prompts.getAllValues()).allSatisfy(prompt -> assertThat(prompt.getUserMessage().getText())
+                .contains("Portföy toplamı?").doesNotContain("555", "example.test", "12345678901",
+                        "TR00", "POL-12345", "ARC-2026", "ABCDE"));
+    }
+
+    @Test
+    void rejectsUnrelatedQuestionsWithoutExecutingTools() {
+        enable();
+        when(chat.call(any(Prompt.class))).thenReturn(answer("{\"supported\":false,\"findings\":[]}"));
+        for (String question : List.of("Hava nasıl?", "Aylık hava tahmini nasıl?", "Maç ne zaman bitecek?")) {
+            assertThat(run(question).status()).isEqualTo(Status.UNSUPPORTED);
+        }
+        verifyNoInteractions(data);
     }
 
     @Test
@@ -301,9 +334,9 @@ class AnalysisOrchestratorTest {
         when(data.read(eq(tool), any())).thenReturn(List.of());
         when(chat.call(any(Prompt.class))).thenAnswer(invocation -> {
             Prompt selection = invocation.getArgument(0);
-            String userMessage = selection.getUserMessage().getText();
+            assertThat(selection.getUserMessage().getText()).isEqualTo("Portföy ve prim analizi");
             return calls(new AssistantMessage.ToolCall("scope_echo", "function", tool.name,
-                    userMessage.substring(userMessage.lastIndexOf('\n') + 1)));
+                    "{\"from\":\"2026-11-01\",\"to\":\"2026-11-30\",\"product\":\"VEHICLE\"}"));
         }).thenReturn(answer("Veriler alındı."));
         var request = new AnalysisOrchestrator.Request("Portföy ve prim analizi", FROM, TO, Product.VEHICLE);
         var result = orchestrator.run(request, steps::add);

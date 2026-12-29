@@ -2,6 +2,7 @@ package com.insuranceops.main.batch;
 
 import java.time.LocalDate;
 
+import com.insuranceops.main.operations.QuoteValidity;
 import org.springframework.context.annotation.Profile;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
@@ -22,6 +23,13 @@ class BatchOperationsRepository {
                 UPDATE policy SET status = 'EXPIRED'
                 WHERE status = 'ACTIVE' AND coverage_end_on < :tomorrow
                 """).param("tomorrow", asOf.plusDays(1)).update();
+    }
+
+    int expireQuotes(LocalDate asOf) {
+        return jdbc.sql("""
+                UPDATE quote SET status = 'EXPIRED'
+                WHERE status = 'OFFERED' AND created_at < :cutoff
+                """).param("cutoff", QuoteValidity.cutoff(asOf)).update();
     }
 
     int recordUpcomingExpirations(LocalDate asOf) {

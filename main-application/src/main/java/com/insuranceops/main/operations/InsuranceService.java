@@ -120,7 +120,7 @@ class InsuranceService {
 
         quote(quoteId);
         if (!repository.acceptOfferedQuote(quoteId)) {
-            throw new OperationException(CONFLICT, "Only offered quotes can be accepted");
+            throw new OperationException(CONFLICT, "Only valid offered quotes can be accepted");
         }
         try {
             return policy(repository.insertPolicy(quoteId, "POL-" + UUID.randomUUID(), request.coverageStartOn(),
