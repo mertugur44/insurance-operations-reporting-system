@@ -1,458 +1,230 @@
 # Insurance Operations & Reporting System
 
-**MU Sigorta** is an insurance operations and reporting system that brings together customer management, vehicle and home insurance, premium calculation, policy administration, payments, claims, and operational reporting within a single platform.
+**MU Sigorta** is an insurance management application for vehicle and home insurance. It brings customer management, premium calculation, policy administration, payments, claims, and operational reporting together in a single platform.
 
-The system combines **legacy SOAP integration, REST APIs, Oracle database management, PL/SQL, batch processing, and AI-powered multi-agent analysis**.
+Built with Java, Spring Boot, and Oracle, the project integrates a legacy SOAP service, automated batch processing, financial reporting, and a multi-agent AI analysis system.
 
-Through its Turkish user interface, users can manage insurance operations, generate financial reports, and analyze operational data using natural-language queries.
+## Application Preview
+
+### Dashboard
+
+An overview of active policies, upcoming renewals, overdue payments, open claims, and recent insurance activity.
+
+![Insurance Dashboard](docs/screenshots/dashboard.png)
+
+### Operational Reporting
+
+Generate Excel and PDF reports, filter insurance records by date and product, and review monthly financial and operational performance.
+
+![Operational Reporting](docs/screenshots/reporting.png)
+
+### AI Analysis Center
+
+Ask questions in natural language to analyze policies, payments, claims, and renewals. The system retrieves operational data, validates findings against Oracle, and presents results with actionable recommendations.
+
+![AI Analysis Center](docs/screenshots/ai-analysis.png)
 
 ## Key Features
 
-- Customer management and SOAP-based customer import
-- Vehicle and home insurance asset management
-- PL/SQL-based premium calculation
-- Quote creation and acceptance
-- Policy issuance and cancellation
-- Installment management and payment tracking
-- Insurance claim registration and decision management
-- Policy expiration and renewal tracking
-- Automated overdue payment processing
-- Monthly operational summaries
-- Excel and PDF report generation
-- AI-powered natural-language analysis
-- Multi-Agent System and structured tool calling
-- Automated testing and continuous integration
-- Automated application startup, shutdown, and restart
-
-## SOAP Integration
-
-The system integrates a standalone customer service developed using **Spring Web Services, SOAP, WSDL, XML, and XSD**.
-
-The main application communicates with the legacy service through a SOAP client, validates responses against the service contract, and imports customer records into Oracle.
-
-| Component | Description |
+| Module | Functionality |
 | --- | --- |
-| SOAP Service | Legacy customer information service |
-| Operation | `GetCustomer` |
-| WSDL | Service contract definition |
-| XSD | Request and response schema validation |
-| SOAP Client | Customer retrieval and database integration |
-| SoapUI | Service contract and response testing |
-
-The integration includes duplicate import prevention, input validation, and SOAP fault handling.
-
-A reusable [SoapUI test project](soapui/legacy-customers-soapui-project.xml) covers positive and negative scenarios, schema validation, and service responses.
-
-## Insurance Operations
-
-The application manages the insurance lifecycle from customer registration to policy administration, payment collection, and claim processing.
-
-| Module | Description |
-| --- | --- |
-| Customers | Customer registration, search, and legacy system integration |
-| Assets | Vehicle and home records |
-| Quotes | Product-specific premium calculation and quote management |
-| Policies | Policy issuance, coverage tracking, and cancellation |
-| Payments | Installment scheduling, collection, and overdue payment tracking |
-| Claims | Claim registration, approval, and rejection |
-
-Insurance premiums are calculated through the Oracle `insurance_premium` **PL/SQL package**, using insured values, product-specific rates, and risk factors.
-
-Quote acceptance and policy issuance share a transaction. An offer remains valid through the 45th calendar day after creation in Istanbul. The acceptance query checks the deadline even if the nightly job has yet to run.
-
-Each asset can have only one active policy for a given day. Coverage includes the start date and excludes the end date. Oracle locks the asset before checking for overlaps. Claim intake locks the policy and checks the combined value of open and approved claims against the insured amount. A rejection requires a reason and releases the amount.
-
-## Batch Processing
-
-Spring Batch runs three jobs in server mode. Times use `Europe/Istanbul`.
-
-| Job | Default schedule | Environment variable |
-| --- | --- | --- |
-| Policy and offer expiration | Daily at 01:00 | `INSURANCE_POLICY_TIME` |
-| Overdue installments | Daily at 02:00 | `INSURANCE_PAYMENTS_TIME` |
-| Previous month's summary | First day of each month at 03:00 | `INSURANCE_MONTHLY_TIME` |
-
-Set the times in `HH:mm` format before starting the server. Set `INSURANCE_SCHEDULE_ENABLED=false` to disable automatic runs. On first activation each job starts with its most recent due period. Oracle stores the next period so the server can process missed periods on restart.
-
-Scheduled runs use a stable job identity for each period. The Reports page shows the last start time, status and number of rows written. Operators can rerun a period from the page or the command line. The expiration job also records policies ending within 30 days.
-
-## Operational Reporting
-
-The reporting module uses **Apache POI** and **JasperReports** to generate Excel and PDF reports from Oracle data.
-
-Reporting features include:
-
-- Summary and detailed report formats
-- Date range and insurance product filters
-- Policy and premium statistics
-- Payment and collection statistics
-- Insurance claim statistics
-- Currency-separated financial totals
-- Monthly operational performance comparisons
-- Snapshot refresh timestamps
-
-Summary reports perform aggregation directly in Oracle, while detailed reports include individual operational records.
-
-Report generation includes row limits, concurrent request controls, and query timeouts.
-
-## AI-Powered Multi-Agent System
-
-The **AI Analysis Center (Akıllı Analiz Merkezi)** enables users to analyze insurance operations through predefined questions and free-form Turkish natural-language queries.
-
-The system integrates **Spring AI, Cloudflare Workers AI, and Gemma 4** to interpret user requests, retrieve relevant operational data, and generate validated findings and recommendations.
-
-### Analysis Domains
-
-| Domain | Description |
-| --- | --- |
-| Portfolio | Policy distribution, written premiums, and active coverage |
-| Payments | Due amounts, collections, and overdue payments |
-| Claims | Reported claims and open claim counts |
-| Renewals | Upcoming policy expirations |
-| Monthly Performance | Operational trends and period comparisons |
-
-### Multi-Agent Architecture
-
-The system consists of two coordinated AI agents:
-
-| Agent | Responsibility |
-| --- | --- |
-| Operations Analysis Agent | Intent-based tool selection, evidence retrieval, and operational analysis |
-| Reporting Agent | Finding prioritization and operational recommendations |
-
-The analysis workflow follows:
-
-```text
-User Question
-      ↓
-Analysis Orchestrator
-      ↓
-Operations Analysis Agent
-      ↓
-Read-Only Tools / Oracle Evidence
-      ↓
-Evidence Validation
-      ↓
-Reporting Agent
-      ↓
-Validated Analysis Report
-```
-
-The five presets specify a tool. For a free-form question, the model reads the filtered Turkish text and can choose up to three read-only tools. The server checks tool names and arguments, applies the selected dates and product, and verifies every finding against Oracle data. The reporting agent ranks findings and selects recommendations from server-defined options.
-
-The application rejects requests for personal records and masks recognized identifiers such as email addresses, phone numbers, Turkish ID numbers, IBANs and policy references before sending text to the provider. Avoid entering personal details in free text.
-
-Analysis progress and results are delivered to the user interface through **Server-Sent Events (SSE)**.
-
-## System Architecture
-
-The project consists of two Maven modules: the legacy SOAP customer service and the main Spring Boot insurance application.
-
-```mermaid
-flowchart LR
-    UI[Web Interface] --> API[Spring MVC / REST API]
-
-    subgraph Main[Main Application]
-        API --> Operations[Insurance Operations]
-        API --> Reports[Reporting Service]
-        API --> Batch[Spring Batch]
-        API --> Orchestrator[Analysis Orchestrator]
-
-        Orchestrator --> Analyst[Operations Analysis Agent]
-        Analyst --> Tools[Read-Only Analysis Tools]
-        Tools --> Validation[Evidence Validation]
-        Validation --> Reporter[Reporting Agent]
-    end
-
-    Operations -->|SOAP| Legacy[Legacy Customer Service]
-    Operations -->|JDBC / PL-SQL| DB[(Oracle Database)]
-    Reports --> DB
-    Batch --> DB
-    Tools --> DB
-
-    Analyst --> AI[Cloudflare Workers AI]
-    Reporter --> AI
-```
-
-Database migrations are managed through **Flyway**, and the local Oracle environment is managed through Docker Compose.
+| Customer Management | Register customers and import records from a legacy SOAP service. |
+| Insurance Products | Manage vehicle and home insurance records. |
+| Quotes & Policies | Calculate premiums using PL/SQL, create quotes, issue policies, and manage cancellations. |
+| Payments | Track installments, collections, and overdue payments. |
+| Claims | Register, review, approve, and reject insurance claims. |
+| Batch Processing | Automate policy expiration, renewal tracking, overdue payments, and monthly summaries. |
+| Reporting | Export financial and operational reports in Excel and PDF formats. |
+| AI Analysis | Analyze insurance data through natural-language questions and validated findings. |
+| Security | Manage role-based permissions, authentication, and transactional audit logs. |
 
 ## Technology Stack
 
 | Area | Technologies |
 | --- | --- |
-| Backend | Java 17, Spring Boot 4.2.0, Spring MVC, JDBC |
-| Access control | Spring Security, BCrypt, CSRF protection |
-| API Integration | REST API, OpenAPI, Swagger UI, SOAP, Spring Web Services |
-| Service Contracts | WSDL, XML, XSD |
-| Database | Oracle Database Free, PL/SQL |
-| Database Migrations | Flyway |
+| Backend | Java 17, Spring Boot, Spring MVC, JDBC |
+| Database | Oracle Database, PL/SQL, Flyway |
+| API & Integration | REST API, SOAP, Spring Web Services, WSDL, XML, XSD, Swagger |
+| Security | Spring Security, BCrypt, CSRF Protection |
 | Batch Processing | Spring Batch |
 | Reporting | Apache POI, JasperReports |
-| AI Integration | Spring AI 2.1.0, Cloudflare Workers AI, Gemma 4 |
-| AI Methods | Multi-Agent System, NLU, Tool Calling, LLM Evaluation |
-| Frontend | HTML, CSS, JavaScript |
-| Event Streaming | Server-Sent Events (SSE) |
+| Artificial Intelligence | Spring AI, Cloudflare Workers AI, Gemma 4 |
+| Frontend | HTML, CSS, JavaScript, Server-Sent Events |
 | Testing | JUnit, SoapUI, JaCoCo |
-| Build Management | Maven |
-| Containerization | Docker, Docker Compose |
-| Automation | PowerShell |
-| Version Control and CI | Git, GitHub, GitHub Actions |
+| Build & DevOps | Maven, Docker Compose, PowerShell, GitHub Actions |
 
-## Dataset
+## System Architecture
 
-The system includes a reproducible synthetic insurance dataset covering vehicle and home insurance operations.
+The application consists of two Maven modules: a standalone legacy customer service and the main insurance application.
 
-| Entity | Records |
-| --- | ---: |
-| Customers | 300 |
-| Vehicles | 300 |
-| Homes | 200 |
-| Quotes | 560 |
-| Policies | 500 |
-| Payments | 1,000 |
-| Claims | 140 |
-| Monthly Reporting Periods | 12 |
+The main application handles insurance operations, reporting, security, and scheduled jobs, while Oracle manages persistent data and premium calculation.
 
-The dataset supports insurance operations, financial reporting, batch processing, integration testing, and AI evaluation.
+```mermaid
+flowchart TD
+    UI[Web Interface] --> APP[Spring Boot Application]
 
-Repeated initialization preserves existing records without duplicating the portfolio.
+    APP --> OPS[Insurance Operations]
+    APP --> REP[Reporting Service]
+    APP --> BATCH[Spring Batch]
+    APP --> AI[AI Analysis Center]
 
-## Testing and Quality Assurance
+    OPS -->|SOAP| LEGACY[Legacy Customer Service]
+    OPS --> DB[(Oracle Database)]
+    REP --> DB
+    BATCH --> DB
+    AI -->|Read-only tools| DB
+    AI --> MODEL[Cloudflare Workers AI]
+```
 
-The local test suite covers the SOAP contract, PL/SQL premiums, policy issuance, batch jobs, report exports and AI response validation. The summary report uses two Oracle queries for currency totals and monthly snapshots.
+### Legacy System Integration
 
-| Check | Result |
+The standalone SOAP service provides customer information through a WSDL-defined contract. The main application validates XML responses against the XSD schema, handles SOAP faults, and prevents duplicate customer imports.
+
+Integration scenarios are available in the [SoapUI test project](soapui/legacy-customers-soapui-project.xml).
+
+### Security & Business Rules
+
+Spring Security provides three roles: operations, claims, and administrator. Passwords are stored as BCrypt hashes, and critical business operations are recorded in transactional audit logs.
+
+Database locking and validation prevent overlapping active policies and claims exceeding the insured amount. Claim rejections require a documented reason.
+
+### Multi-Agent AI Analysis
+
+The AI Analysis Center coordinates two agents with distinct responsibilities:
+
+| Agent | Responsibility |
 | --- | --- |
-| Maven verification | 137 passed, 3 opt-in checks skipped, 0 failures |
-| JaCoCo (main application) | 91.05% line coverage, 75.26% branch coverage |
-| SOAP integration | 7/7 |
-| Batch, workflow and workspace checks | 24/24 |
-| Access and audit checks | 8/8 |
-| Browser login, permissions and logout | 3/3 roles |
-| Scripted assistant evaluation | 30/30 |
-| Live regression | 27/30 in the earlier development run |
-| Live presets | 5/5 on 30 December 2026 |
+| Operations Analysis Agent | Interprets questions, selects read-only tools, and retrieves operational evidence. |
+| Reporting Agent | Prioritizes validated findings and presents relevant recommendations. |
 
-### Assistant evaluation
+```mermaid
+flowchart TD
+    Q[User Question] --> A[Operations Analysis Agent]
+    A --> T[Read-Only Tools]
+    T --> D[(Oracle Database)]
+    D --> V[Evidence Validation]
+    V --> R[Reporting Agent]
+    R --> O[Analysis Report]
+```
 
-The [30-question regression set](scripts/analysis-evaluation.json) is used during development. Its scripted model returns the expected tool and selects evidence from Oracle, exercising the integration and validation paths. Earlier live runs recorded 30/30 and 5/5 presets.
+The application validates findings against database records before presenting them to the user. Unsupported and personal-data requests are rejected, and analysis progress is streamed through Server-Sent Events.
 
-The 30-question live regression missed policy counts (truncated response), collected amounts (invalid JSON) and renewals (provider timeout). The preset run improved from 1/5 to 5/5 after limiting the evidence selection to one ID and allowing a single correction. An intermediate run scored 4/5 after a provider timeout.
+## Testing & Performance
 
-The separate 40-question evaluation uses a fixed synthetic Oracle dataset and Gemma 4. A pass requires all expected tools and metrics, verified numbers and a relevant response. Ambiguous, unrelated and personal-data requests must be rejected without a tool call.
+The project includes automated unit and integration tests covering insurance workflows, SOAP integration, database operations, batch processing, security, and AI response validation.
 
-| Question type | Original assistant | Updated assistant |
-| --- | ---: | ---: |
-| Everyday language | 2/12 | 12/12 |
-| Spelling errors | 2/8 | 8/8 |
-| Multiple topics | 0/8 | 6/8 |
-| Ambiguous | 6/6 | 6/6 |
-| Out of scope | 4/4 | 4/4 |
-| Personal data requests | 1/2 | 2/2 |
-| Total | 15/40 | 38/40 |
-
-The updated assistant passed 23 more cases, rising from 37.5% to 95%. Both runs used the same Oracle demo data, date ranges and Gemma 4 model. The original two misses involving renewals passed after the analyst began selecting a metric per tool and the reporter retained every validated topic.
-
-The full regression still scored 38/40. The model returned invalid finding selections for two different questions combining payments with claims, one of which also requested policy counts. The validator rejected both responses. Other development runs scored 36, 36, 37 and 36 out of 40. Results vary across live calls.
-
-The five-preset run used 15 calls. The selected 40-question regression used 125 calls, all HTTP 200, with 72,996 input and 1,937 output tokens. A session allows one retry, including a two-second delay for HTTP 429.
-
-## Oracle performance
-
-On a separate Oracle Free database with 100,000 policies and 1,000,000 payments, two date indexes reduced the median payment report time from 123.198 to 62.293 ms and logical reads from 8,931 to 4,602. Inserting 10,000 payments took 31.706 ms before indexing and 39.796 ms afterward. The summary and overdue update showed no clear improvement.
-
-The [benchmark report](benchmarks/README.md) includes the generator, execution plans, result checks and 20-run medians for each workload.
-
-## Continuous Integration
-
-[GitHub Actions](.github/workflows/ci.yml) automatically validates application changes on pushes to `main` and pull requests targeting `main`.
-
-The CI workflow includes:
-
-- Java 17 and Maven build execution
-- Maven dependency caching
-- Automated unit and integration tests
-- Isolated Oracle test environments
-- Scripted AI evaluation
-- Surefire test reports and a JaCoCo coverage artifact for the main application
-- Test environment cleanup
-
-Live AI provider tests are executed separately from the CI workflow.
-
-## Security and Data Validation
-
-Spring Security uses Oracle accounts, BCrypt password hashes and session-based login. POST requests require a CSRF token. The API returns 401 for unauthenticated reads and 403 for forbidden actions.
-
-| Demo account | Permissions |
+| Metric | Result |
 | --- | --- |
-| `operations` | Manage customers, assets, quotes, policies, payments and claim intake. View reports and analysis. |
-| `claims` | Review policies and claims, approve or reject open claims. |
-| `admin` | All operations, manual batch runs and the latest 100 audit entries. |
+| Automated tests | 137 passed, 0 failures |
+| Main application line coverage | 91.05% |
+| Live AI evaluation | 37.5% → 95% |
+| Median payment report query time | 49.4% reduction |
+| Payment report logical reads | 48.5% reduction |
 
-Quote acceptance, cancellation, payment collection and claim decisions write an audit entry in the same transaction. Each batch step records its execution ID in its own transaction. Entries include the actor, timestamp, record and status transition. Oracle rejects updates and deletes. Scheduled and command-line runs use the system actor.
+The live AI evaluation improved from 15 to 38 successful responses on the same 40-question dataset. Two remaining multi-topic responses were rejected by the evidence validator.
 
-Services bind to the local interface by default. All insurance records used in the application are synthetic.
+Oracle performance improvements were measured on a separate benchmark database containing 100,000 policies and one million payment records. Index optimization improved payment report queries at the cost of additional insert overhead.
 
-## Running the Application
+Detailed measurements and execution plans are available in the [Oracle benchmark report](benchmarks/README.md).
 
-### Docker Compose
+[GitHub Actions](.github/workflows/ci.yml) runs automated builds and tests on pushes and pull requests targeting `main`. Live AI evaluations are performed separately.
 
-Install Git and Docker with Compose. Clone the repository:
+## Getting Started
 
-```powershell
+The application uses synthetic insurance data and runs locally. Git and Docker with Docker Compose are required.
+
+### 1. Clone and Start
+
+```bash
 git clone https://github.com/mertugur44/insurance-operations-reporting-system.git
 cd insurance-operations-reporting-system
+docker compose up -d
 ```
 
-Start Docker and run:
+Docker Compose builds and starts the main application, legacy SOAP service, and Oracle database.
 
-```powershell
-docker compose up
+Check service health:
+
+```bash
+docker compose ps
 ```
 
-Compose builds both services, starts Oracle on port 1521 and waits for Oracle and the SOAP service before starting the application. Use `docker compose ps` to check the three health checks. The Oracle volume persists across restarts. Run `docker compose down` to stop the stack.
+### 2. Create Demo Accounts
 
-### Windows startup
+Run the following commands in PowerShell to create the operations, claims, and administrator accounts.
 
-For a local Java process, install the Java 17 JDK, Maven and Windows PowerShell 5.1 or later. With Docker running, use:
-
-```powershell
-.\Start.ps1
-```
-
-The script starts Oracle on port 1524, builds the application when needed and opens the web interface. Use `-NoBrowser` to skip opening it. Start the SOAP service separately for customer imports.
-
-### Creating demo accounts
-
-After the first startup, supply three distinct passwords through process environment variables. Each must be at least 12 characters and at most 72 UTF-8 bytes. Use the PowerShell example below, then sign in at the application URL. Existing accounts keep their passwords.
+Use three distinct passwords containing at least 12 characters and no more than 72 UTF-8 bytes.
 
 ```powershell
 foreach ($role in 'OPERATIONS', 'CLAIMS', 'ADMIN') {
     $password = Read-Host "Password for $role" -AsSecureString
-    [Environment]::SetEnvironmentVariable("INSURANCE_${role}_PASSWORD",
-        [Net.NetworkCredential]::new('', $password).Password, 'Process')
+    [Environment]::SetEnvironmentVariable(
+        "INSURANCE_${role}_PASSWORD",
+        [Net.NetworkCredential]::new('', $password).Password,
+        'Process'
+    )
 }
+
 try {
     docker compose run --rm -e INSURANCE_OPERATIONS_PASSWORD -e INSURANCE_CLAIMS_PASSWORD -e INSURANCE_ADMIN_PASSWORD app --demo-users
 } finally {
     foreach ($role in 'OPERATIONS', 'CLAIMS', 'ADMIN') {
-        [Environment]::SetEnvironmentVariable("INSURANCE_${role}_PASSWORD", $null, 'Process')
+        [Environment]::SetEnvironmentVariable(
+            "INSURANCE_${role}_PASSWORD", $null, 'Process'
+        )
     }
 }
 ```
 
-For the Windows startup script, replace the Compose command above with:
+Existing accounts retain their passwords.
 
-```powershell
-$env:ORACLE_PORT = '1524'
-java -jar .\main-application\target\main-application-0.1.0-SNAPSHOT.jar --demo-users
+### 3. Load Demo Data
+
+```bash
+docker compose run --rm app --demo-data
 ```
 
-### Local Services
+### 4. Open the Application
 
 | Service | Address |
 | --- | --- |
-| MU Sigorta | `http://127.0.0.1:8080` |
-| Legacy SOAP Service | `http://127.0.0.1:8081/ws` |
-| SOAP WSDL | `http://127.0.0.1:8081/ws/customers.wsdl` |
-| Oracle Database | `127.0.0.1:1521` (Compose) or `127.0.0.1:1524` (Windows) |
-| Swagger UI | `http://127.0.0.1:8080/swagger-ui/index.html` |
-| OpenAPI JSON | `http://127.0.0.1:8080/v3/api-docs` |
+| MU Sigorta | [localhost:8080](http://127.0.0.1:8080) |
+| Swagger UI | [API Documentation](http://127.0.0.1:8080/swagger-ui/index.html) |
+| SOAP WSDL | [Service Contract](http://127.0.0.1:8081/ws/customers.wsdl) |
 
-Sign in as `admin` to view the API documentation. Swagger UI supports interactive GET requests. Writes require the usual session and CSRF token.
+Sign in as an administrator to access Swagger UI.
 
-### Application Management
+### Optional: Enable AI Analysis
 
-| Command | Description |
-| --- | --- |
-| `.\Start.ps1` | Starts Oracle and the application |
-| `.\Stop.ps1` | Stops the application |
-| `.\Restart.ps1` | Rebuilds and restarts the application |
-
-If PowerShell blocks local scripts, the application can be started using:
-
-```powershell
-powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File .\Start.ps1
-```
-
-### Loading Demo Data
-
-For Compose, use `docker compose run --rm app --demo-data`. For Windows, with Oracle running:
-
-```powershell
-$env:ORACLE_PORT = '1524'
-java -jar .\main-application\target\main-application-0.1.0-SNAPSHOT.jar --demo-data
-```
-
-### Running the Legacy SOAP Service
-
-The legacy service runs independently from the main application.
-
-```powershell
-mvn -B -ntp -pl legacy-soap-service -am package -DskipTests
-java -jar .\legacy-soap-service\target\legacy-soap-service-0.1.0-SNAPSHOT-exec.jar
-```
-
-### AI Configuration
-
-AI analysis can be enabled through the local environment configuration.
-
-```powershell
-Copy-Item analysis.env.example analysis.env
-```
-
-Configure the following variables:
+Copy `analysis.env.example` to `analysis.env` and configure the following environment variables:
 
 | Variable | Description |
 | --- | --- |
-| `INSURANCE_AI_ENABLED` | Enables AI analysis when set to `true` |
-| `CLOUDFLARE_ACCOUNT_ID` | Cloudflare account identifier |
-| `CLOUDFLARE_API_TOKEN` | Workers AI access token |
-| `CLOUDFLARE_AI_MODEL` | Model configuration |
+| `INSURANCE_AI_ENABLED` | Set to `true` to enable AI analysis. |
+| `CLOUDFLARE_ACCOUNT_ID` | Cloudflare account identifier. |
+| `CLOUDFLARE_API_TOKEN` | Workers AI access token. |
+| `CLOUDFLARE_AI_MODEL` | AI model configuration. |
 
-The default model is `@cf/google/gemma-4-26b-a4b-it`.
+Restart the application after configuration. Keep API credentials in the local environment file and do not commit them to Git.
 
-Restart the application after configuration.
+### Windows Startup
 
-## Running Tests
-
-Run Maven against a fresh, isolated Oracle instance. Use a separate project name and port for tests. The three opt-in checks cover the scripted evaluation, the independent live set and a live provider call.
+For local development with Java 17, Maven, and Docker, PowerShell scripts are also available:
 
 ```powershell
-$env:ORACLE_PORT = '1541'
-docker compose -p insurance-test up -d --wait oracle
-mvn -B -ntp verify "-Doracle.tests=true" "-Dbatch.tests=true" "-Ddemo.tests=true"
+.\Start.ps1
+.\Stop.ps1
+.\Restart.ps1
 ```
 
-Open `main-application/target/site/jacoco/index.html` for local coverage. With an AI-enabled application and a seeded Oracle database, run the live evaluations. Each script prompts for an operations or administrator account.
+The Windows startup script runs Oracle on port 1524. For customer imports, the legacy SOAP service must be started separately.
 
-```powershell
-.\scripts\Test-LiveAnalysis.ps1
-.\scripts\Test-AnalysisEvaluation.ps1 -Live -Port 8080 -OraclePort 1524
+To stop the Docker Compose environment:
+
+```bash
+docker compose down
 ```
 
-Use the same seeded Oracle database for the application and the evaluation. Live calls consume the provider quota.
+---
 
-## Repository Structure
-
-```text
-.
-├── legacy-soap-service/
-├── main-application/
-│   └── src/
-│       ├── main/
-│       │   ├── java/
-│       │   └── resources/
-│       └── test/
-├── benchmarks/
-├── scripts/
-├── soapui/
-├── .github/workflows/
-├── analysis.env.example
-├── compose.yaml
-├── pom.xml
-├── Start.ps1
-├── Stop.ps1
-├── Restart.ps1
-└── README.md
-```
+Developed by [Mert Uğur](https://github.com/mertugur44).
