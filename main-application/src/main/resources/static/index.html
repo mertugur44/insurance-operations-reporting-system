@@ -30,13 +30,19 @@
                 <a href="#claims"><span aria-hidden="true">◇</span>Hasar Dosyaları</a>
                 <a href="#reports"><span aria-hidden="true">▥</span>Raporlar</a>
                 <a href="#analysis"><span aria-hidden="true">▥</span>Akıllı Analiz Merkezi</a>
+                <a href="#audit" hidden>İşlem kaydı</a>
             </nav>
             <div class="sidebar-footer"><span aria-hidden="true"></span>Yerel çalışma alanı</div>
         </aside>
         <div class="workspace">
             <header class="topbar">
                 <span>MU Sigorta <span class="crumb-marker" aria-hidden="true">/</span> <strong id="breadcrumb">Genel Bakış</strong></span>
-                <time id="workspace-date"></time>
+                <form id="session" method="post" action="/logout" hidden>
+                    <span id="user-role"></span>
+                    <time id="workspace-date"></time>
+                    <input type="hidden" name="_csrf">
+                    <button class="button">Çıkış</button>
+                </form>
             </header>
             <main id="content" tabindex="-1">
                 <p class="state">Çalışma alanı yükleniyor…</p>

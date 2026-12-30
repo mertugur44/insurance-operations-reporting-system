@@ -7,6 +7,7 @@ import java.util.UUID;
 
 import com.insuranceops.main.CustomerSoapClient;
 import com.insuranceops.main.PremiumCalculator;
+import com.insuranceops.main.audit.AuditLog;
 import org.springframework.context.annotation.Profile;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Service;
@@ -24,8 +25,11 @@ class InsuranceService {
     private final InsuranceRepository repository;
     private final PremiumCalculator premiumCalculator;
     private final CustomerSoapClient legacyCustomers;
+    private final AuditLog audit;
 
-    InsuranceService(InsuranceRepository repository, PremiumCalculator premiumCalculator, CustomerSoapClient legacyCustomers) {
+    InsuranceService(InsuranceRepository repository, PremiumCalculator premiumCalculator, CustomerSoapClient legacyCustomers,
+                     AuditLog audit) {
+        this.audit = audit;
         this.repository = repository;
         this.premiumCalculator = premiumCalculator;
         this.legacyCustomers = legacyCustomers;
@@ -118,10 +122,14 @@ class InsuranceService {
             throw new OperationException(INVALID_INPUT, "Coverage end must be after coverage start");
         }
 
-        quote(quoteId);
+        var offer = quote(quoteId);
+        if (repository.overlapsAfterLockingAsset(offer, request.coverageStartOn(), request.coverageEndOn())) {
+            throw new OperationException(CONFLICT, "An active policy overlaps this coverage period");
+        }
         if (!repository.acceptOfferedQuote(quoteId)) {
             throw new OperationException(CONFLICT, "Only valid offered quotes can be accepted");
         }
+        audit.record("QUOTE_ACCEPTED", quoteId, "OFFERED", "ACCEPTED");
         try {
             return policy(repository.insertPolicy(quoteId, "POL-" + UUID.randomUUID(), request.coverageStartOn(),
                     request.coverageEndOn()));
@@ -140,6 +148,7 @@ class InsuranceService {
         if (!repository.cancelActivePolicy(policyId)) {
             throw new OperationException(CONFLICT, "Only active policies can be cancelled");
         }
+        audit.record("POLICY_CANCELLED", policyId, "ACTIVE", "CANCELLED");
         return policy(policyId);
     }
 
@@ -162,9 +171,11 @@ class InsuranceService {
     @Transactional
     Payment payPayment(long paymentId) {
         lockNonCancelledPolicy(payment(paymentId).policyId());
+        var before = payment(paymentId);
         if (!repository.payUnpaidPayment(paymentId)) {
             throw new OperationException(CONFLICT, "Only unpaid payments can be marked paid");
         }
+        audit.record("PAYMENT_RECEIVED", paymentId, before.status().name(), "PAID");
         return payment(paymentId);
     }
 
@@ -184,6 +195,13 @@ class InsuranceService {
         if (!policy.covers(request.incidentOn())) {
             throw new OperationException(CONFLICT, "The incident date is outside the policy coverage period");
         }
+        var limit = quote(policy.quoteId()).insuredValue();
+        if (limit == null) {
+            throw new OperationException(CONFLICT, "The policy has no recorded insured value");
+        }
+        if (repository.totalNonRejectedClaims(policyId).add(request.claimedAmount()).compareTo(limit) > 0) {
+            throw new OperationException(CONFLICT, "Non-rejected claims would exceed the insured value");
+        }
         return claim(repository.insertClaim(policyId, request.incidentOn(), request.reportedOn(), request.claimedAmount()));
     }
 
@@ -192,10 +210,16 @@ class InsuranceService {
         if (request.status() == ClaimStatus.OPEN) {
             throw new OperationException(INVALID_INPUT, "Claim decision must be APPROVED or REJECTED");
         }
-        claim(claimId);
-        if (!repository.decideOpenClaim(claimId, request.status())) {
+        boolean rejected = request.status() == ClaimStatus.REJECTED;
+        if (rejected && (request.reason() == null || request.reason().isBlank())) {
+            throw new OperationException(INVALID_INPUT, "A rejection reason is required");
+        }
+        long policyId = claim(claimId).policyId();
+        required(repository.lockPolicy(policyId), "Policy", policyId);
+        if (!repository.decideOpenClaim(claimId, request.status(), rejected ? request.reason().strip() : null)) {
             throw new OperationException(CONFLICT, "Only open claims can be decided");
         }
+        audit.record("CLAIM_DECIDED", claimId, "OPEN", request.status().name());
         return claim(claimId);
     }
 

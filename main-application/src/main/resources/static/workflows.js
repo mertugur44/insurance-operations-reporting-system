@@ -1,4 +1,4 @@
-import {data, date, decimal, escape, formError, money, number, title, today, workspacePath} from './workspace-api.js';
+import {data, date, decimal, escape, formError, money, number, title, today, workspacePath, session} from './workspace-api.js';
 
 const dialog = document.querySelector('#dialog');
 let activeRequest;
@@ -109,6 +109,7 @@ const currencies = [...commonCurrencies, ...Intl.supportedValuesOf('currency')
     .filter(code => !commonCurrencies.includes(code))].map(code => [code, `${code} · ${currencyNames.of(code)}`]);
 
 export function availableActions(resource, row) {
+    if (session.role === 'CLAIMS' && resource !== 'claims') return [];
     switch (resource) {
         case 'customers': return [['vehicle', 'Araç ekle'], ['home', 'Konut ekle']];
         case 'vehicles':
@@ -119,7 +120,8 @@ export function availableActions(resource, row) {
             return row.STATUS === 'EXPIRED' ? [['claim', 'Hasar bildir']] : [];
         case 'payments': return ['PENDING', 'OVERDUE'].includes(row.STATUS) && row.POLICY_STATUS !== 'CANCELLED'
             ? [['pay', 'Tahsil et']] : [];
-        case 'claims': return row.STATUS === 'OPEN' ? [['decision', 'Hasar dosyasını sonuçlandır']] : [];
+        case 'claims': return row.STATUS === 'OPEN' && session.role !== 'OPERATIONS'
+            ? [['decision', 'Hasar dosyasını sonuçlandır']] : [];
         default: return [];
     }
 }
@@ -131,7 +133,7 @@ export function showRecord(resource, row, columns, done) {
         ['AGE_YEARS', row.PRODUCT === 'HOME' ? 'Bina yaşı' : 'Araç yaşı', 'count'],
         ['PREVIOUS_CLAIMS', 'Önceki hasar sayısı', 'count'], ['LOCATION_RISK', 'Konum riski'],
         ['COVERAGE_START_ON', 'Teminat başlangıcı', 'date'], ['CANCELLED_ON', 'İptal tarihi', 'date'],
-        ['PAID_ON', 'Tahsilat tarihi'], ['POSTAL_CODE', 'Posta kodu']
+        ['PAID_ON', 'Tahsilat tarihi'], ['POSTAL_CODE', 'Posta kodu'], ['REJECTION_REASON', 'Ret gerekçesi']
     ].filter(([key]) => row[key] != null && !columns.some(([column]) => column === key))];
     frame(recordName, '', `<dl class="details">${detail.map(([key, label, kind]) =>
         `<dt>${escape(label)}</dt><dd>${escape(kind === 'money' || key === 'INSURED_VALUE' ? money(row[key], row.CURRENCY_CODE)
@@ -220,7 +222,8 @@ export function workflow(action, resource, row, done) {
         case 'decision':
             Object.assign(spec, {heading: 'Hasar dosyasını sonuçlandır', message: `${row.REFERENCE_NUMBER} · ${money(row.AMOUNT, row.CURRENCY_CODE)}. Bu karar kesindir.`,
                 button: 'Kararı onayla', endpoint: () => `/api/claims/${fixedId}/decision`,
-                fields: select('status', 'Karar', [['', 'Karar seçin'], ['APPROVED', 'Onayla'], ['REJECTED', 'Reddet']]),
+                fields: select('status', 'Karar', [['', 'Karar seçin'], ['APPROVED', 'Onayla'], ['REJECTED', 'Reddet']])
+                    + field('reason', 'Ret gerekçesi', 'text', 'maxlength="500" disabled'),
                 success: 'Hasar dosyasının kararı kaydedildi.'});
             break;
         case 'batch': {
@@ -243,6 +246,15 @@ export function workflow(action, resource, row, done) {
         <button type="submit" class="button ${spec.destructive ? 'destructive' : 'primary'}">${escape(spec.button)}</button>
         </div></form>`);
     const form = dialog.querySelector('form');
+    if (action === 'decision') {
+        const reason = form.elements.reason;
+        reason.closest('label').hidden = true;
+        form.elements.status.addEventListener('change', () => {
+            const rejected = form.elements.status.value === 'REJECTED';
+            reason.closest('label').hidden = reason.disabled = !rejected;
+            reason.required = rejected;
+        });
+    }
     form.querySelector('[data-back]').addEventListener('click', () => dialog.close());
     if (spec.source) installPicker(form, () => spec.source(form), signal, spec.status);
     if (action === 'quote') {

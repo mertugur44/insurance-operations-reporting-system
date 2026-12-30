@@ -68,9 +68,10 @@ class DemoDataRepository {
 
     void claim(long policyId, LocalDate incidentOn, LocalDate reportedOn, BigDecimal amount, String status) {
         jdbc.sql("""
-                INSERT INTO claim (policy_id, incident_on, reported_on, claimed_amount, status)
-                VALUES (?, ?, ?, ?, ?)
-                """).params(policyId, incidentOn, reportedOn, amount, status).update();
+                INSERT INTO claim (policy_id, incident_on, reported_on, claimed_amount, status, rejection_reason)
+                VALUES (?, ?, ?, ?, ?, ?)
+                """).params(policyId, incidentOn, reportedOn, amount, status,
+                "REJECTED".equals(status) ? "Teminat kapsamı dışında" : null).update();
     }
 
     private long insert(String sql, Object... parameters) {

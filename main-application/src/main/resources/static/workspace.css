@@ -51,6 +51,10 @@ a { color: var(--accent); }
 .topbar { min-height: 59px; display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px clamp(18px, 3vw, 42px); border-bottom: 1px solid var(--line); background: var(--paper); color: var(--muted); font-size: 13px; }
 .topbar strong { color: var(--ink); }
 .topbar time { white-space: nowrap; }
+.login { width: min(380px, 92%); margin: 12vh auto; padding: 26px; }
+.login form { display: grid; gap: 16px; margin-top: 18px; }
+#session { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
+@media (max-width: 620px) { #session time { display: none; } }
 .crumb-marker { color: #86979d; padding: 0 7px; }
 main { max-width: 1650px; margin-inline: auto; padding: 26px clamp(18px, 3vw, 42px) 38px; outline: none; }
 .page-title { display: flex; align-items: flex-start; justify-content: space-between; gap: 15px; margin-bottom: 23px; }

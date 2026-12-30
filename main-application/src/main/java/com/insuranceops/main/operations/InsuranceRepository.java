@@ -86,6 +86,21 @@ class InsuranceRepository {
                 .param("locationRisk", rating.locationRisk() == null ? null : rating.locationRisk().name()));
     }
 
+    boolean overlapsAfterLockingAsset(Quote quote, LocalDate start, LocalDate end) {
+        boolean vehicle = quote.vehicleId() != null;
+        String table = vehicle ? "vehicle" : "home";
+        String column = vehicle ? "vehicle_id" : "home_id";
+        long asset = vehicle ? quote.vehicleId() : quote.homeId();
+        jdbc.sql("SELECT id FROM " + table + " WHERE id = :asset FOR UPDATE")
+                .param("asset", asset).query(Long.class).single();
+        return jdbc.sql("""
+                SELECT COUNT(*) FROM policy p JOIN quote q ON q.id = p.quote_id
+                WHERE q.%s = :asset AND p.status = 'ACTIVE'
+                  AND p.coverage_start_on < :endOn AND p.coverage_end_on > :startOn
+                """.formatted(column)).param("asset", asset).param("startOn", start)
+                .param("endOn", end).query(Long.class).single() > 0;
+    }
+
     boolean acceptOfferedQuote(long id) {
         return jdbc.sql("""
                 UPDATE quote SET status = 'ACCEPTED'
@@ -140,7 +155,8 @@ class InsuranceRepository {
 
     Optional<Claim> findClaim(long id) {
         return jdbc.sql("""
-                SELECT id, policy_id, incident_on, reported_on, claimed_amount, status FROM claim WHERE id = :id
+                SELECT id, policy_id, incident_on, reported_on, claimed_amount, status, rejection_reason
+                FROM claim WHERE id = :id
                 """).param("id", id).query(Claim.class).optional();
     }
 
@@ -152,9 +168,18 @@ class InsuranceRepository {
                 .param("amount", amount));
     }
 
-    boolean decideOpenClaim(long id, ClaimStatus status) {
-        return jdbc.sql("UPDATE claim SET status = :status WHERE id = :id AND status = 'OPEN'")
-                .param("id", id).param("status", status.name()).update() == 1;
+    BigDecimal totalNonRejectedClaims(long policyId) {
+        return jdbc.sql("""
+                SELECT COALESCE(SUM(claimed_amount), 0) FROM claim
+                WHERE policy_id = :id AND status <> 'REJECTED'
+                """).param("id", policyId).query(BigDecimal.class).single();
+    }
+
+    boolean decideOpenClaim(long id, ClaimStatus status, String reason) {
+        return jdbc.sql("""
+                UPDATE claim SET status = :status, rejection_reason = :reason
+                WHERE id = :id AND status = 'OPEN'
+                """).param("id", id).param("status", status.name()).param("reason", reason).update() == 1;
     }
 
     private long insert(JdbcClient.StatementSpec statement) {

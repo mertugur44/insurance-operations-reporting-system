@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="tr">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Giriş | MU Sigorta</title>
+    <link rel="stylesheet" href="/workspace.css">
+    <script type="module" src="/login.js"></script>
+</head>
+<body>
+    <main class="login panel">
+        <h1>MU Sigorta</h1>
+        <form method="post" action="/login">
+            <label class="field">Kullanıcı adı<input name="username" autocomplete="username" required></label>
+            <label class="field">Parola<input type="password" name="password" autocomplete="current-password" required></label>
+            <input type="hidden" name="_csrf">
+            <p role="alert" class="field-error" hidden></p>
+            <button class="button primary" disabled>Giriş yap</button>
+        </form>
+    </main>
+</body>
+</html>

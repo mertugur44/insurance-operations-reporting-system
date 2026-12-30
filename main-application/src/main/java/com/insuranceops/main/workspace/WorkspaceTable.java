@@ -67,7 +67,7 @@ enum WorkspaceTable {
             Set.of("reference_number", "policy_number", "full_name", "product", "status", "amount", "due_on", "paid_on"), true),
     CLAIMS("""
             SELECT cl.id, %s AS reference_number, p.id AS policy_id, p.policy_number, %s AS display_policy_number,
-                   c.full_name, cl.status,
+                   c.full_name, cl.status, cl.rejection_reason,
                    CASE WHEN q.vehicle_id IS NULL THEN 'HOME' ELSE 'VEHICLE' END AS product,
                    cl.claimed_amount AS amount, q.currency_code,
                    TO_CHAR(cl.incident_on, 'YYYY-MM-DD') AS incident_on,

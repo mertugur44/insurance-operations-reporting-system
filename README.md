@@ -60,6 +60,8 @@ Insurance premiums are calculated through the Oracle `insurance_premium` **PL/SQ
 
 Quote acceptance and policy issuance share a transaction. An offer remains valid through the 45th calendar day after creation in Istanbul. The acceptance query checks the deadline even if the nightly job has yet to run.
 
+Each asset can have only one active policy for a given day. Coverage includes the start date and excludes the end date. Oracle locks the asset before checking for overlaps. Claim intake locks the policy and checks the combined value of open and approved claims against the insured amount. A rejection requires a reason and releases the amount.
+
 ## Batch Processing
 
 Spring Batch runs three jobs in server mode. Times use `Europe/Istanbul`.
@@ -179,6 +181,7 @@ Database migrations are managed through **Flyway**, and the local Oracle environ
 | Area | Technologies |
 | --- | --- |
 | Backend | Java 17, Spring Boot 4.2.0, Spring MVC, JDBC |
+| Access control | Spring Security, BCrypt, CSRF protection |
 | API Integration | REST API, SOAP, Spring Web Services |
 | Service Contracts | WSDL, XML, XSD |
 | Database | Oracle Database Free, PL/SQL |
@@ -220,9 +223,11 @@ The local test suite covers the SOAP contract, PL/SQL premiums, policy issuance,
 
 | Check | Result |
 | --- | --- |
-| Maven verification | 124 passed, 3 opt-in checks skipped, 0 failures |
+| Maven verification | 136 passed, 3 opt-in checks skipped, 0 failures |
 | SOAP integration | 7/7 |
-| Batch, workflow and workspace checks | 19/19 |
+| Batch, workflow and workspace checks | 24/24 |
+| Access and audit checks | 7/7 |
+| Browser login, permissions and logout | 3/3 roles |
 | Scripted assistant evaluation | 30/30 |
 | Live regression | 27/30 in the earlier development run |
 | Live presets | 5/5 on 30 December 2026 |
@@ -269,16 +274,15 @@ Live AI provider tests are executed separately from the CI workflow.
 
 ## Security and Data Validation
 
-The system includes:
+Spring Security uses Oracle accounts, BCrypt password hashes and session-based login. POST requests require a CSRF token. The API returns 401 for unauthenticated reads and 403 for forbidden actions.
 
-- SQL parameter binding and input validation
-- SOAP request and response validation
-- Transactional business operations
-- Read-only AI tools with controlled data access
-- Evidence-based response validation
-- Environment-based credential management
-- Git-excluded local credentials and application logs
-- Report resource and concurrency controls
+| Demo account | Permissions |
+| --- | --- |
+| `operations` | Manage customers, assets, quotes, policies, payments and claim intake. View reports and analysis. |
+| `claims` | Review policies and claims, approve or reject open claims. |
+| `admin` | All operations, manual batch runs and the latest 100 audit entries. |
+
+Quote acceptance, cancellation, payment collection and claim decisions write an audit entry in the same transaction. Each batch step records its execution ID in its own transaction. Entries include the actor, timestamp, record and status transition. Oracle rejects updates and deletes. Scheduled and command-line runs use the system actor.
 
 Services bind to the local interface by default. All insurance records used in the application are synthetic.
 
@@ -306,6 +310,26 @@ Start Docker Desktop and run:
 ```
 
 The startup script prepares Oracle, builds the application when necessary, and opens the web interface.
+
+### Creating demo accounts
+
+After the first startup, supply three distinct passwords through process environment variables. Each must be at least 12 characters and at most 72 UTF-8 bytes. Run the command below, then sign in at the application URL. Existing accounts keep their passwords.
+
+```powershell
+$env:ORACLE_PORT = '1524'
+foreach ($role in 'OPERATIONS', 'CLAIMS', 'ADMIN') {
+    $password = Read-Host "Password for $role" -AsSecureString
+    [Environment]::SetEnvironmentVariable("INSURANCE_${role}_PASSWORD",
+        [Net.NetworkCredential]::new('', $password).Password, 'Process')
+}
+try {
+    java -jar .\main-application\target\main-application-0.1.0-SNAPSHOT.jar --demo-users
+} finally {
+    foreach ($role in 'OPERATIONS', 'CLAIMS', 'ADMIN') {
+        [Environment]::SetEnvironmentVariable("INSURANCE_${role}_PASSWORD", $null, 'Process')
+    }
+}
+```
 
 ### Local Services
 
@@ -377,7 +401,7 @@ Run the Maven test suite against an isolated Oracle instance:
 mvn -B -ntp verify "-Doracle.tests=true" "-Dbatch.tests=true" "-Ddemo.tests=true"
 ```
 
-With an AI-enabled application and a seeded Oracle database, run the live evaluations:
+With an AI-enabled application and a seeded Oracle database, run the live evaluations. Each script prompts for an operations or administrator account.
 
 ```powershell
 .\scripts\Test-LiveAnalysis.ps1

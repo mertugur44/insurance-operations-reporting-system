@@ -53,7 +53,7 @@ class AnalysisEvaluationTest {
         var scores = new ArrayList<Score>();
         var client = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(5)).build();
         if (live) {
-            var status = client.send(HttpRequest.newBuilder(URI.create(endpoint + "/status"))
+            var status = client.send(authenticated(URI.create(endpoint + "/status"))
                     .timeout(Duration.ofSeconds(5)).GET().build(), HttpResponse.BodyHandlers.ofString());
             assertThat(status.statusCode()).isEqualTo(200);
             assertThat(JSON.readTree(status.body()).path("available").asBoolean()).isTrue();
@@ -140,9 +140,18 @@ class AnalysisEvaluationTest {
         return new ScoredResponse(JSON.valueToTree(result), steps, tools);
     }
 
+    private static HttpRequest.Builder authenticated(URI endpoint) {
+        String cookie = System.getenv("INSURANCE_EVAL_COOKIE");
+        String token = System.getenv("INSURANCE_EVAL_CSRF");
+        if (cookie == null || cookie.isBlank() || token == null || token.isBlank()) {
+            throw new IllegalStateException("Use the authenticated evaluation script for live requests.");
+        }
+        return HttpRequest.newBuilder(endpoint).header("Cookie", cookie).header("X-CSRF-TOKEN", token);
+    }
+
     private static ScoredResponse live(HttpClient client, URI endpoint, Case item, Scope scope) throws Exception {
         var request = new AnalysisOrchestrator.Request(item.question(), scope.from(), scope.to(), scope.product());
-        var response = client.send(HttpRequest.newBuilder(endpoint).timeout(Duration.ofSeconds(105))
+        var response = client.send(authenticated(endpoint).timeout(Duration.ofSeconds(105))
                 .header("Content-Type", "application/json; charset=utf-8").header("Accept", "text/event-stream")
                 .POST(HttpRequest.BodyPublishers.ofByteArray(JSON.writeValueAsBytes(request))).build(),
                 HttpResponse.BodyHandlers.ofString());

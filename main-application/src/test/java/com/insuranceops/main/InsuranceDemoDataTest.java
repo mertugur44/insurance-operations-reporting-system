@@ -16,6 +16,7 @@ import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.web.context.WebApplicationContext;
 import org.springframework.transaction.annotation.Transactional;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -36,7 +37,12 @@ class InsuranceDemoDataTest {
 
     @Autowired private DemoDataGenerator generator;
     @Autowired private JdbcClient jdbc;
-    @Autowired private MockMvc mvc;
+    private MockMvc mvc;
+
+    @Autowired
+    void configureMvc(WebApplicationContext context) {
+        mvc = SecuredMvc.administrator(context);
+    }
 
     @Test
     void seedsReproduciblyAndKeepsExistingRecords() {
@@ -98,6 +104,25 @@ class InsuranceDemoDataTest {
                 SELECT DISTINCT c.status FROM claim c JOIN policy p ON p.id = c.policy_id
                 WHERE p.policy_number LIKE 'DEMO-V1-%'
                 """).query(String.class).list()).containsExactlyInAnyOrder("OPEN", "APPROVED", "REJECTED");
+        assertThat(jdbc.sql("""
+                SELECT COUNT(*) FROM claim c JOIN policy p ON c.policy_id = p.id
+                WHERE p.policy_number LIKE 'DEMO-V1-%' AND c.status = 'REJECTED' AND c.rejection_reason IS NULL
+                """).query(Integer.class).single()).isZero();
+        assertThat(jdbc.sql("""
+                SELECT COUNT(*) FROM (
+                    SELECT p.id FROM policy p JOIN quote q ON p.quote_id = q.id JOIN claim c ON c.policy_id = p.id
+                    WHERE p.policy_number LIKE 'DEMO-V1-%' AND c.status <> 'REJECTED'
+                    GROUP BY p.id, q.insured_value HAVING SUM(c.claimed_amount) > q.insured_value
+                )
+                """).query(Integer.class).single()).isZero();
+        assertThat(jdbc.sql("""
+                SELECT COUNT(*) FROM policy a JOIN quote qa ON a.quote_id = qa.id
+                JOIN policy b ON a.id < b.id JOIN quote qb ON b.quote_id = qb.id
+                WHERE a.policy_number LIKE 'DEMO-V1-%' AND b.policy_number LIKE 'DEMO-V1-%'
+                  AND a.status = 'ACTIVE' AND b.status = 'ACTIVE'
+                  AND (qa.vehicle_id = qb.vehicle_id OR qa.home_id = qb.home_id)
+                  AND a.coverage_start_on < b.coverage_end_on AND b.coverage_start_on < a.coverage_end_on
+                """).query(Integer.class).single()).isZero();
         assertThat(jdbc.sql("""
                 SELECT COUNT(*) FROM (
                     SELECT p.id FROM policy p JOIN quote q ON q.id = p.quote_id JOIN payment pay ON pay.policy_id = p.id

@@ -52,6 +52,6 @@ final class OperationsRequests {
                        @NotNull @DecimalMin("0.01") @Digits(integer = 10, fraction = 2) BigDecimal claimedAmount) {
     }
 
-    record DecideClaim(@NotNull ClaimStatus status) {
+    record DecideClaim(@NotNull ClaimStatus status, @Size(max = 500) String reason) {
     }
 }

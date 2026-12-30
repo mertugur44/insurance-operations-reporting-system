@@ -37,7 +37,7 @@ public final class InsuranceRecords {
     }
 
     public record Claim(long id, long policyId, LocalDate incidentOn, LocalDate reportedOn, BigDecimal claimedAmount,
-                        ClaimStatus status) {
+                        ClaimStatus status, String rejectionReason) {
     }
 
     public enum QuoteStatus {
