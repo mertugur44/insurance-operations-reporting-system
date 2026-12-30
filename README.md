@@ -224,6 +224,7 @@ The local test suite covers the SOAP contract, PL/SQL premiums, policy issuance,
 | Check | Result |
 | --- | --- |
 | Maven verification | 137 passed, 3 opt-in checks skipped, 0 failures |
+| JaCoCo (main application) | 91.05% line coverage, 75.26% branch coverage |
 | SOAP integration | 7/7 |
 | Batch, workflow and workspace checks | 24/24 |
 | Access and audit checks | 8/8 |
@@ -260,7 +261,7 @@ The five-preset run used 15 calls. The selected 40-question regression used 125 
 
 On a separate Oracle Free database with 100,000 policies and 1,000,000 payments, two date indexes reduced the median payment report time from 123.198 to 62.293 ms and logical reads from 8,931 to 4,602. Inserting 10,000 payments took 31.706 ms before indexing and 39.796 ms afterward. The summary and overdue update showed no clear improvement.
 
-The [benchmark report](benchmarks/README.md) includes the generator, execution plans, matching results and 20-run medians for each workload.
+The [benchmark report](benchmarks/README.md) includes the generator, execution plans, result checks and 20-run medians for each workload.
 
 ## Continuous Integration
 
@@ -415,7 +416,7 @@ Restart the application after configuration.
 
 ## Running Tests
 
-Run Maven against a fresh, isolated Oracle instance. Use a separate project name and port for tests.
+Run Maven against a fresh, isolated Oracle instance. Use a separate project name and port for tests. The three opt-in checks cover the scripted evaluation, the independent live set and a live provider call.
 
 ```powershell
 $env:ORACLE_PORT = '1541'

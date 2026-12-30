@@ -94,13 +94,18 @@ class OracleBenchmark {
         Arrays.sort(reads);
         System.out.printf(Locale.ROOT, "MEDIAN %s %.3f %.1f%n", name,
                 (elapsed[9] + elapsed[10]) / 2, (reads[9] + reads[10]) / 2.0);
+        capturePlan(db, tag, name, output);
+    }
+
+    static void capturePlan(Connection db, String tag, String name, Path output) throws Exception {
         String planSql = """
                 SELECT plan_table_output FROM TABLE(DBMS_XPLAN.DISPLAY_CURSOR(
-                    (SELECT sql_id FROM v$sql WHERE sql_text = ? ORDER BY last_active_time DESC
+                    (SELECT sql_id FROM v$sql WHERE INSTR(sql_text, ?) = 1 ORDER BY last_active_time DESC
                      FETCH FIRST 1 ROW ONLY), NULL, 'TYPICAL'))
                 """;
         try (var stmt = db.prepareStatement(planSql)) {
-            stmt.setString(1, query);
+            // SQL_TEXT may truncate longer statements. Match the literal prefix, including underscores.
+            stmt.setString(1, tag);
             var plan = new StringBuilder();
             try (var rows = stmt.executeQuery()) {
                 while (rows.next()) plan.append(rows.getString(1)).append('\n');
