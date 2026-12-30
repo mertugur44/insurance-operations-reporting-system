@@ -182,7 +182,7 @@ Database migrations are managed through **Flyway**, and the local Oracle environ
 | --- | --- |
 | Backend | Java 17, Spring Boot 4.2.0, Spring MVC, JDBC |
 | Access control | Spring Security, BCrypt, CSRF protection |
-| API Integration | REST API, SOAP, Spring Web Services |
+| API Integration | REST API, OpenAPI, Swagger UI, SOAP, Spring Web Services |
 | Service Contracts | WSDL, XML, XSD |
 | Database | Oracle Database Free, PL/SQL |
 | Database Migrations | Flyway |
@@ -192,7 +192,7 @@ Database migrations are managed through **Flyway**, and the local Oracle environ
 | AI Methods | Multi-Agent System, NLU, Tool Calling, LLM Evaluation |
 | Frontend | HTML, CSS, JavaScript |
 | Event Streaming | Server-Sent Events (SSE) |
-| Testing | JUnit, SoapUI, Integration Testing |
+| Testing | JUnit, SoapUI, JaCoCo |
 | Build Management | Maven |
 | Containerization | Docker, Docker Compose |
 | Automation | PowerShell |
@@ -223,10 +223,11 @@ The local test suite covers the SOAP contract, PL/SQL premiums, policy issuance,
 
 | Check | Result |
 | --- | --- |
-| Maven verification | 136 passed, 3 opt-in checks skipped, 0 failures |
+| Maven verification | 137 passed, 3 opt-in checks skipped, 0 failures |
+| JaCoCo (main application) | 91.05% line coverage, 75.26% branch coverage |
 | SOAP integration | 7/7 |
 | Batch, workflow and workspace checks | 24/24 |
-| Access and audit checks | 7/7 |
+| Access and audit checks | 8/8 |
 | Browser login, permissions and logout | 3/3 roles |
 | Scripted assistant evaluation | 30/30 |
 | Live regression | 27/30 in the earlier development run |
@@ -256,6 +257,12 @@ The full regression still scored 38/40. The model returned invalid finding selec
 
 The five-preset run used 15 calls. The selected 40-question regression used 125 calls, all HTTP 200, with 72,996 input and 1,937 output tokens. A session allows one retry, including a two-second delay for HTTP 429.
 
+## Oracle performance
+
+On a separate Oracle Free database with 100,000 policies and 1,000,000 payments, two date indexes reduced the median payment report time from 123.198 to 62.293 ms and logical reads from 8,931 to 4,602. Inserting 10,000 payments took 31.706 ms before indexing and 39.796 ms afterward. The summary and overdue update showed no clear improvement.
+
+The [benchmark report](benchmarks/README.md) includes the generator, execution plans, result checks and 20-run medians for each workload.
+
 ## Continuous Integration
 
 [GitHub Actions](.github/workflows/ci.yml) automatically validates application changes on pushes to `main` and pull requests targeting `main`.
@@ -267,7 +274,7 @@ The CI workflow includes:
 - Automated unit and integration tests
 - Isolated Oracle test environments
 - Scripted AI evaluation
-- Automated test report artifacts
+- Surefire test reports and a JaCoCo coverage artifact for the main application
 - Test environment cleanup
 
 Live AI provider tests are executed separately from the CI workflow.
@@ -288,47 +295,57 @@ Services bind to the local interface by default. All insurance records used in t
 
 ## Running the Application
 
-### Requirements
+### Docker Compose
 
-- Java 17 JDK
-- Maven
-- Docker with Docker Compose
-- Windows PowerShell 5.1 or later
-- Git
-
-Clone the repository:
+Install Git and Docker with Compose. Clone the repository:
 
 ```powershell
 git clone https://github.com/mertugur44/insurance-operations-reporting-system.git
 cd insurance-operations-reporting-system
 ```
 
-Start Docker Desktop and run:
+Start Docker and run:
+
+```powershell
+docker compose up
+```
+
+Compose builds both services, starts Oracle on port 1521 and waits for Oracle and the SOAP service before starting the application. Use `docker compose ps` to check the three health checks. The Oracle volume persists across restarts. Run `docker compose down` to stop the stack.
+
+### Windows startup
+
+For a local Java process, install the Java 17 JDK, Maven and Windows PowerShell 5.1 or later. With Docker running, use:
 
 ```powershell
 .\Start.ps1
 ```
 
-The startup script prepares Oracle, builds the application when necessary, and opens the web interface.
+The script starts Oracle on port 1524, builds the application when needed and opens the web interface. Use `-NoBrowser` to skip opening it. Start the SOAP service separately for customer imports.
 
 ### Creating demo accounts
 
-After the first startup, supply three distinct passwords through process environment variables. Each must be at least 12 characters and at most 72 UTF-8 bytes. Run the command below, then sign in at the application URL. Existing accounts keep their passwords.
+After the first startup, supply three distinct passwords through process environment variables. Each must be at least 12 characters and at most 72 UTF-8 bytes. Use the PowerShell example below, then sign in at the application URL. Existing accounts keep their passwords.
 
 ```powershell
-$env:ORACLE_PORT = '1524'
 foreach ($role in 'OPERATIONS', 'CLAIMS', 'ADMIN') {
     $password = Read-Host "Password for $role" -AsSecureString
     [Environment]::SetEnvironmentVariable("INSURANCE_${role}_PASSWORD",
         [Net.NetworkCredential]::new('', $password).Password, 'Process')
 }
 try {
-    java -jar .\main-application\target\main-application-0.1.0-SNAPSHOT.jar --demo-users
+    docker compose run --rm -e INSURANCE_OPERATIONS_PASSWORD -e INSURANCE_CLAIMS_PASSWORD -e INSURANCE_ADMIN_PASSWORD app --demo-users
 } finally {
     foreach ($role in 'OPERATIONS', 'CLAIMS', 'ADMIN') {
         [Environment]::SetEnvironmentVariable("INSURANCE_${role}_PASSWORD", $null, 'Process')
     }
 }
+```
+
+For the Windows startup script, replace the Compose command above with:
+
+```powershell
+$env:ORACLE_PORT = '1524'
+java -jar .\main-application\target\main-application-0.1.0-SNAPSHOT.jar --demo-users
 ```
 
 ### Local Services
@@ -338,7 +355,11 @@ try {
 | MU Sigorta | `http://127.0.0.1:8080` |
 | Legacy SOAP Service | `http://127.0.0.1:8081/ws` |
 | SOAP WSDL | `http://127.0.0.1:8081/ws/customers.wsdl` |
-| Oracle Database | `127.0.0.1:1524` |
+| Oracle Database | `127.0.0.1:1521` (Compose) or `127.0.0.1:1524` (Windows) |
+| Swagger UI | `http://127.0.0.1:8080/swagger-ui/index.html` |
+| OpenAPI JSON | `http://127.0.0.1:8080/v3/api-docs` |
+
+Sign in as `admin` to view the API documentation. Swagger UI supports interactive GET requests. Writes require the usual session and CSRF token.
 
 ### Application Management
 
@@ -356,7 +377,7 @@ powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File .\Start.ps1
 
 ### Loading Demo Data
 
-With Oracle running:
+For Compose, use `docker compose run --rm app --demo-data`. For Windows, with Oracle running:
 
 ```powershell
 $env:ORACLE_PORT = '1524'
@@ -395,13 +416,15 @@ Restart the application after configuration.
 
 ## Running Tests
 
-Run the Maven test suite against an isolated Oracle instance:
+Run Maven against a fresh, isolated Oracle instance. Use a separate project name and port for tests. The three opt-in checks cover the scripted evaluation, the independent live set and a live provider call.
 
 ```powershell
+$env:ORACLE_PORT = '1541'
+docker compose -p insurance-test up -d --wait oracle
 mvn -B -ntp verify "-Doracle.tests=true" "-Dbatch.tests=true" "-Ddemo.tests=true"
 ```
 
-With an AI-enabled application and a seeded Oracle database, run the live evaluations. Each script prompts for an operations or administrator account.
+Open `main-application/target/site/jacoco/index.html` for local coverage. With an AI-enabled application and a seeded Oracle database, run the live evaluations. Each script prompts for an operations or administrator account.
 
 ```powershell
 .\scripts\Test-LiveAnalysis.ps1
@@ -421,6 +444,7 @@ Use the same seeded Oracle database for the application and the evaluation. Live
 │       │   ├── java/
 │       │   └── resources/
 │       └── test/
+├── benchmarks/
 ├── scripts/
 ├── soapui/
 ├── .github/workflows/

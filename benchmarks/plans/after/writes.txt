@@ -1,0 +1,20 @@
+SQL_ID  fsgm32qnxnbwx, child number 0
+-------------------------------------
+/* mu_bench_writes */ INSERT INTO payment (policy_id, amount, due_on)
+SELECT id, 50, DATE '2025-02-01' FROM policy WHERE id <= 10000
+
+Plan hash value: 959058056
+
+-----------------------------------------------------------------------------------------
+| Id  | Operation                | Name         | Rows  | Bytes | Cost (%CPU)| Time     |
+-----------------------------------------------------------------------------------------
+|   0 | INSERT STATEMENT         |              |       |       |    20 (100)|          |
+|   1 |  LOAD TABLE CONVENTIONAL | PAYMENT      |       |       |            |          |
+|   2 |   SEQUENCE               | ISEQ$$_73750 |       |       |            |          |
+|*  3 |    INDEX RANGE SCAN      | SYS_C008972  | 10000 | 50000 |    20   (0)| 00:00:01 |
+-----------------------------------------------------------------------------------------
+
+Predicate Information (identified by operation id):
+---------------------------------------------------
+
+   3 - access("ID"<=10000)
