@@ -44,6 +44,7 @@ class AccessConfiguration {
         return http.authorizeHttpRequests(auth -> auth
                 .requestMatchers("/login.html", "/login.js", "/workspace.css", "/mu.svg", "/csrf", "/health").permitAll()
                 .requestMatchers("/api/audit", "/api/workspace/batch").hasRole("ADMIN")
+                .requestMatchers("/swagger-ui.html", "/swagger-ui/**", "/v3/api-docs/**").hasRole("ADMIN")
                 .requestMatchers(HttpMethod.POST, "/api/claims/*/decision").hasAnyRole("CLAIMS", "ADMIN")
                 .requestMatchers(HttpMethod.GET, "/api/workspace/claims", "/api/claims/*", "/api/workspace/policies",
                         "/api/policies/*", "/api/session").authenticated()

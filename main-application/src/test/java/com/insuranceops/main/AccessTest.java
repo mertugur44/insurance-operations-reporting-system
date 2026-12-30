@@ -62,6 +62,20 @@ class AccessTest {
     }
 
     @Test
+    void restrictsOpenApiAndSwaggerToAdministrators() throws Exception {
+        for (String path : new String[]{"/v3/api-docs", "/v3/api-docs/swagger-config", "/swagger-ui/index.html"}) {
+            mvc.perform(get(path)).andExpect(status().is3xxRedirection());
+            mvc.perform(get(path).with(user("test").roles("OPERATIONS"))).andExpect(status().isForbidden());
+            mvc.perform(get(path).with(user("test").roles("CLAIMS"))).andExpect(status().isForbidden());
+        }
+        mvc.perform(get("/v3/api-docs").with(user("test").roles("ADMIN")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.paths['/api/customers']").exists())
+                .andExpect(jsonPath("$.paths['/csrf']").doesNotExist());
+        mvc.perform(get("/swagger-ui/index.html").with(user("test").roles("ADMIN"))).andExpect(status().isOk());
+    }
+
+    @Test
     void operationsCanCreateCustomersButCannotDecideClaimsOrRunJobs() throws Exception {
         var user = user("test").roles("OPERATIONS");
         mvc.perform(post("/api/customers").with(user).with(csrf()).contentType("application/json")

@@ -16,5 +16,38 @@ services:
       retries: 24
       start_period: 30s
 
+  legacy:
+    build:
+      context: .
+      dockerfile: legacy-soap-service/Dockerfile
+    ports:
+      - "127.0.0.1:8081:8081"
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:8081/ws/customers.wsdl"]
+      interval: 5s
+      timeout: 3s
+      retries: 24
+
+  app:
+    build:
+      context: .
+      dockerfile: main-application/Dockerfile
+    ports:
+      - "127.0.0.1:8080:8080"
+    environment:
+      SPRING_DATASOURCE_URL: jdbc:oracle:thin:@//oracle:1521/FREEPDB1
+      LEGACY_SOAP_URI: http://legacy:8081/ws
+      ORACLE_APP_PASSWORD: ${ORACLE_APP_PASSWORD:-InsuranceLocal1}
+    depends_on:
+      oracle:
+        condition: service_healthy
+      legacy:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:8080/health"]
+      interval: 5s
+      timeout: 3s
+      retries: 36
+
 volumes:
   oracle-data:

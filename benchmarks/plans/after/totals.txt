@@ -1,0 +1,87 @@
+SQL_ID  anqnkc4zaacdy, child number 0
+-------------------------------------
+/* mu_bench_totals */ WITH policy_scope AS (     SELECT p.id, p.status,
+p.issued_at, p.coverage_start_on, p.coverage_end_on,
+q.premium_amount, q.currency_code,            CASE WHEN q.vehicle_id IS
+NOT NULL THEN 'VEHICLE' ELSE 'HOME' END AS product_type     FROM policy
+p JOIN quote q ON q.id = p.quote_id ), selected_policies AS (
+SELECT * FROM policy_scope WHERE (NULL IS NULL OR product_type = NULL)
+)  , activity AS (     SELECT currency_code, COUNT(*) AS policy_count,
+SUM(premium_amount) AS premium_total,            0 AS due_total, 0 AS
+received_total, 0 AS claim_count, 0 AS claimed_total     FROM
+selected_policies     WHERE issued_at >= FROM_TZ(CAST(DATE '2025-02-01'
+AS TIMESTAMP), 'UTC')       AND issued_at < FROM_TZ(CAST(DATE
+'2025-02-04' AS TIMESTAMP), 'UTC')     GROUP BY currency_code     UNION
+ALL     SELECT p.currency_code, 0, 0, SUM(pay.amount), 0, 0, 0     FROM
+payment pay JOIN selected_policies p ON p.id = pay.policy_id     WHERE
+pay.due_on >= DATE '2025-02-01'
+
+Plan hash value: 333581248
+
+------------------------------------------------------------------------------------------------------------------------------
+| Id  | Operation                                | Name                      | Rows  | Bytes |TempSpc| Cost (%CPU)| Time     |
+------------------------------------------------------------------------------------------------------------------------------
+|   0 | SELECT STATEMENT                         |                           |       |       |       |  4681 (100)|          |
+|   1 |  TEMP TABLE TRANSFORMATION               |                           |       |       |       |            |          |
+|   2 |   LOAD AS SELECT (CURSOR DURATION MEMORY)| SYS_TEMP_0FD9D6614_22EEBD |       |       |       |            |          |
+|*  3 |    HASH JOIN                             |                           |   100K|  3417K|  2344K|   794   (1)| 00:00:01 |
+|   4 |     TABLE ACCESS FULL                    | QUOTE                     |   100K|  1171K|       |   239   (1)| 00:00:01 |
+|   5 |     TABLE ACCESS FULL                    | POLICY                    |   100K|  2246K|       |   273   (1)| 00:00:01 |
+|*  6 |   COUNT STOPKEY                          |                           |       |       |       |            |          |
+|   7 |    VIEW                                  |                           |     1 |    82 |       |  3888   (3)| 00:00:01 |
+|*  8 |     SORT ORDER BY STOPKEY                |                           |     1 |    82 |       |  3888   (3)| 00:00:01 |
+|   9 |      HASH GROUP BY                       |                           |     1 |    82 |       |  3888   (3)| 00:00:01 |
+|  10 |       VIEW                               |                           |     4 |   328 |       |  3886   (3)| 00:00:01 |
+|  11 |        UNION-ALL                         |                           |     4 |   108 |       |            |          |
+|  12 |         HASH GROUP BY                    |                           |     1 |    20 |       |   135   (4)| 00:00:01 |
+|* 13 |          FILTER                          |                           |       |       |       |            |          |
+|* 14 |           VIEW                           |                           |   100K|  1953K|       |   131   (1)| 00:00:01 |
+|  15 |            TABLE ACCESS FULL             | SYS_TEMP_0FD9D6614_22EEBD |   100K|  2441K|       |   131   (1)| 00:00:01 |
+|  16 |         HASH GROUP BY                    |                           |     1 |    25 |       |  1747   (1)| 00:00:01 |
+|* 17 |          HASH JOIN                       |                           |  4003 |    97K|       |  1746   (1)| 00:00:01 |
+|* 18 |           TABLE ACCESS FULL              | PAYMENT                   |  4003 | 64048 |       |  1615   (1)| 00:00:01 |
+|  19 |           VIEW                           |                           |   100K|   878K|       |   131   (1)| 00:00:01 |
+|  20 |            TABLE ACCESS FULL             | SYS_TEMP_0FD9D6614_22EEBD |   100K|  2441K|       |   131   (1)| 00:00:01 |
+|  21 |         HASH GROUP BY                    |                           |     1 |    30 |       |  1804   (4)| 00:00:01 |
+|* 22 |          FILTER                          |                           |       |       |       |            |          |
+|* 23 |           HASH JOIN                      |                           |  3164 | 94920 |       |  1803   (4)| 00:00:01 |
+|* 24 |            TABLE ACCESS FULL             | PAYMENT                   |  3164 | 66444 |       |  1672   (5)| 00:00:01 |
+|  25 |            VIEW                          |                           |   100K|   878K|       |   131   (1)| 00:00:01 |
+|  26 |             TABLE ACCESS FULL            | SYS_TEMP_0FD9D6614_22EEBD |   100K|  2441K|       |   131   (1)| 00:00:01 |
+|  27 |         HASH GROUP BY                    |                           |     1 |    33 |       |   201   (2)| 00:00:01 |
+|* 28 |          HASH JOIN                       |                           |   137 |  4521 |       |   200   (1)| 00:00:01 |
+|* 29 |           TABLE ACCESS FULL              | CLAIM                     |   137 |  3288 |       |    68   (0)| 00:00:01 |
+|  30 |           VIEW                           |                           |   100K|   878K|       |   131   (1)| 00:00:01 |
+|  31 |            TABLE ACCESS FULL             | SYS_TEMP_0FD9D6614_22EEBD |   100K|  2441K|       |   131   (1)| 00:00:01 |
+------------------------------------------------------------------------------------------------------------------------------
+
+Predicate Information (identified by operation id):
+---------------------------------------------------
+
+   3 - access("Q"."ID"="P"."QUOTE_ID")
+   6 - filter(ROWNUM<=10001)
+   8 - filter(ROWNUM<=10001)
+  13 - filter(SYS_EXTRACT_UTC(FROM_TZ(CAST(TO_DATE(' 2025-02-04 00:00:00', 'syyyy-mm-dd hh24:mi:ss') AS
+              TIMESTAMP),'UTC'))>SYS_EXTRACT_UTC(FROM_TZ(CAST(TO_DATE(' 2025-02-01 00:00:00', 'syyyy-mm-dd hh24:mi:ss') AS
+              TIMESTAMP),'UTC')))
+  14 - filter((SYS_EXTRACT_UTC("ISSUED_AT")>=SYS_EXTRACT_UTC(FROM_TZ(CAST(TO_DATE(' 2025-02-01 00:00:00',
+              'syyyy-mm-dd hh24:mi:ss') AS TIMESTAMP),'UTC')) AND SYS_EXTRACT_UTC("ISSUED_AT")<SYS_EXTRACT_UTC(FROM_TZ(CAST(TO_DATE(
+              ' 2025-02-04 00:00:00', 'syyyy-mm-dd hh24:mi:ss') AS TIMESTAMP),'UTC'))))
+  17 - access("P"."ID"="PAY"."POLICY_ID")
+  18 - filter(("PAY"."DUE_ON"<TO_DATE(' 2025-02-04 00:00:00', 'syyyy-mm-dd hh24:mi:ss') AND "PAY"."DUE_ON">=TO_DATE('
+              2025-02-01 00:00:00', 'syyyy-mm-dd hh24:mi:ss')))
+  22 - filter(SYS_EXTRACT_UTC(FROM_TZ(CAST(TO_DATE(' 2025-02-04 00:00:00', 'syyyy-mm-dd hh24:mi:ss') AS
+              TIMESTAMP),'UTC'))>SYS_EXTRACT_UTC(FROM_TZ(CAST(TO_DATE(' 2025-02-01 00:00:00', 'syyyy-mm-dd hh24:mi:ss') AS
+              TIMESTAMP),'UTC')))
+  23 - access("P"."ID"="PAY"."POLICY_ID")
+  24 - filter((SYS_EXTRACT_UTC("PAID_AT")>=SYS_EXTRACT_UTC(FROM_TZ(CAST(TO_DATE(' 2025-02-01 00:00:00', 'syyyy-mm-dd
+              hh24:mi:ss') AS TIMESTAMP),'UTC')) AND SYS_EXTRACT_UTC("PAID_AT")<SYS_EXTRACT_UTC(FROM_TZ(CAST(TO_DATE(' 2025-02-04
+              00:00:00', 'syyyy-mm-dd hh24:mi:ss') AS TIMESTAMP),'UTC'))))
+  28 - access("P"."ID"="CL"."POLICY_ID")
+  29 - filter(("CL"."REPORTED_ON">=TO_DATE(' 2025-02-01 00:00:00', 'syyyy-mm-dd hh24:mi:ss') AND
+              "CL"."REPORTED_ON"<TO_DATE(' 2025-02-04 00:00:00', 'syyyy-mm-dd hh24:mi:ss') AND "INCIDENT_ON"<TO_DATE(' 2025-02-04
+              00:00:00', 'syyyy-mm-dd hh24:mi:ss')))
+
+Note
+-----
+   - dynamic statistics used: dynamic sampling (level=AUTO (SYSTEM))

@@ -1,0 +1,12 @@
+**
+!pom.xml
+!legacy-soap-service/
+!legacy-soap-service/pom.xml
+!legacy-soap-service/src/
+!legacy-soap-service/src/main/
+!legacy-soap-service/src/main/**
+!main-application/
+!main-application/pom.xml
+!main-application/src/
+!main-application/src/main/
+!main-application/src/main/**

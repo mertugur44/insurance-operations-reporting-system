@@ -1,0 +1,27 @@
+SQL_ID  64tyb5g0dykbx, child number 0
+-------------------------------------
+/* mu_bench_overdue */ UPDATE payment pay SET status = 'OVERDUE' WHERE
+pay.status = 'PENDING' AND pay.paid_at IS NULL AND pay.due_on < DATE
+'2025-02-01'   AND EXISTS (       SELECT 1 FROM policy p WHERE p.id =
+pay.policy_id AND p.status IN ('ACTIVE', 'EXPIRED')   )
+
+Plan hash value: 713292931
+
+-------------------------------------------------------------------------------
+| Id  | Operation           | Name    | Rows  | Bytes | Cost (%CPU)| Time     |
+-------------------------------------------------------------------------------
+|   0 | UPDATE STATEMENT    |         |       |       |  1889 (100)|          |
+|   1 |  UPDATE             | PAYMENT |       |       |            |          |
+|*  2 |   HASH JOIN         |         | 24837 |   994K|  1889   (1)| 00:00:01 |
+|*  3 |    TABLE ACCESS FULL| PAYMENT | 24837 |   703K|  1615   (1)| 00:00:01 |
+|*  4 |    TABLE ACCESS FULL| POLICY  |   100K|  1171K|   273   (1)| 00:00:01 |
+-------------------------------------------------------------------------------
+
+Predicate Information (identified by operation id):
+---------------------------------------------------
+
+   2 - access("P"."ID"="PAY"."POLICY_ID")
+   3 - filter(("PAY"."PAID_AT" IS NULL AND "PAY"."STATUS"='PENDING' AND
+              "PAY"."DUE_ON"<TO_DATE(' 2025-02-01 00:00:00', 'syyyy-mm-dd
+              hh24:mi:ss')))
+   4 - filter(("P"."STATUS"='ACTIVE' OR "P"."STATUS"='EXPIRED'))

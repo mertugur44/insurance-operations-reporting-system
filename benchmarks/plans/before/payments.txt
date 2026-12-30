@@ -1,0 +1,60 @@
+SQL_ID  gqznj03j65jg3, child number 0
+-------------------------------------
+/* mu_bench_payments */ WITH policy_info AS (     SELECT p.id,  CASE
+WHEN REGEXP_LIKE(p.policy_number, '^DEMO-V1-[0-9]{4}$', 'c')     THEN
+CASE WHEN q.vehicle_id IS NULL THEN 'KNT-' ELSE 'ARC-' END         ||
+TO_CHAR(p.issued_at AT TIME ZONE 'UTC', 'YYYY') || '-0' ||
+SUBSTR(p.policy_number, 9)     ELSE p.policy_number END  AS
+policy_number, c.full_name AS customer_name,            p.status,
+p.issued_at, p.coverage_start_on, p.coverage_end_on,
+q.premium_amount, q.currency_code,            CASE WHEN q.vehicle_id IS
+NOT NULL THEN 'VEHICLE' ELSE 'HOME' END AS product_type     FROM policy
+p JOIN quote q ON q.id = p.quote_id     LEFT JOIN vehicle v ON v.id =
+q.vehicle_id     LEFT JOIN home h ON h.id = q.home_id     JOIN customer
+c ON c.id = COALESCE(v.customer_id, h.customer_id) )  SELECT 'ODM-' ||
+TO_CHAR(pay.due_on,'YYYY') || '-' || CASE WHEN pay.id < 1000000 THEN
+TO_CHAR(pay.id,'FM000000') ELSE TO_CHAR(pay.id) END AS
+reference_number, p.policy_number, p.customer_name, p.product
+
+Plan hash value: 3650082303
+
+----------------------------------------------------------------------------------------------
+| Id  | Operation                 | Name     | Rows  | Bytes |TempSpc| Cost (%CPU)| Time     |
+----------------------------------------------------------------------------------------------
+|   0 | SELECT STATEMENT          |          |       |       |       |  2754 (100)|          |
+|*  1 |  COUNT STOPKEY            |          |       |       |       |            |          |
+|   2 |   VIEW                    |          |  6493 |  2853K|       |  2754   (3)| 00:00:01 |
+|*  3 |    SORT ORDER BY STOPKEY  |          |  6493 |   811K|   880K|  2754   (3)| 00:00:01 |
+|*  4 |     HASH JOIN             |          |  6493 |   811K|       |  2564   (4)| 00:00:01 |
+|*  5 |      HASH JOIN OUTER      |          |  6493 |   678K|       |  2393   (4)| 00:00:01 |
+|*  6 |       HASH JOIN OUTER     |          |  6493 |   615K|       |  2290   (4)| 00:00:01 |
+|*  7 |        HASH JOIN          |          |  6493 |   551K|       |  2187   (4)| 00:00:01 |
+|*  8 |         HASH JOIN         |          |  6493 |   456K|       |  1947   (4)| 00:00:01 |
+|*  9 |          TABLE ACCESS FULL| PAYMENT  |  6493 |   234K|       |  1674   (5)| 00:00:01 |
+|  10 |          TABLE ACCESS FULL| POLICY   |   100K|  3417K|       |   273   (1)| 00:00:01 |
+|  11 |         TABLE ACCESS FULL | QUOTE    |   100K|  1464K|       |   239   (1)| 00:00:01 |
+|  12 |        TABLE ACCESS FULL  | VEHICLE  | 50000 |   488K|       |   102   (0)| 00:00:01 |
+|  13 |       TABLE ACCESS FULL   | HOME     | 50000 |   488K|       |   102   (0)| 00:00:01 |
+|  14 |      TABLE ACCESS FULL    | CUSTOMER |   100K|  2050K|       |   171   (1)| 00:00:01 |
+----------------------------------------------------------------------------------------------
+
+Predicate Information (identified by operation id):
+---------------------------------------------------
+
+   1 - filter(ROWNUM<=10001)
+   3 - filter(ROWNUM<=10001)
+   4 - access("C"."ID"=COALESCE("V"."CUSTOMER_ID","H"."CUSTOMER_ID"))
+   5 - access("H"."ID"="Q"."HOME_ID")
+   6 - access("V"."ID"="Q"."VEHICLE_ID")
+   7 - access("Q"."ID"="P"."QUOTE_ID")
+   8 - access("P"."ID"="PAY"."POLICY_ID")
+   9 - filter((("PAY"."DUE_ON"<TO_DATE(' 2025-02-04 00:00:00', 'syyyy-mm-dd
+              hh24:mi:ss') AND "PAY"."DUE_ON">=TO_DATE(' 2025-02-01 00:00:00', 'syyyy-mm-dd
+              hh24:mi:ss')) OR (SYS_EXTRACT_UTC("PAY"."PAID_AT")>=SYS_EXTRACT_UTC(FROM_TZ(CAST(TO_DA
+              TE(' 2025-02-01 00:00:00', 'syyyy-mm-dd hh24:mi:ss') AS TIMESTAMP),'UTC')) AND
+              SYS_EXTRACT_UTC("PAY"."PAID_AT")<SYS_EXTRACT_UTC(FROM_TZ(CAST(TO_DATE(' 2025-02-04
+              00:00:00', 'syyyy-mm-dd hh24:mi:ss') AS TIMESTAMP),'UTC')))))
+
+Note
+-----
+   - this is an adaptive plan
