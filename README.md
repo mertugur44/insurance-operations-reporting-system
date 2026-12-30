@@ -224,28 +224,30 @@ The local test suite covers the SOAP contract, PL/SQL premiums, policy issuance,
 | SOAP integration | 7/7 |
 | Batch, workflow and workspace checks | 19/19 |
 | Scripted assistant evaluation | 30/30 |
-| Live regression | 27/30 on the current build |
-| Live presets | 4/5 on the preceding build |
+| Live regression | 27/30 in the earlier development run |
+| Live presets | 1/5 on 30 December 2026 |
 
 ### Assistant evaluation
 
 The [30-question regression set](scripts/analysis-evaluation.json) is used during development. Its scripted model returns the expected tool and selects evidence from Oracle, exercising the integration and validation paths. Earlier live runs recorded 30/30 and 5/5 presets.
 
-The latest live run failed on policy counts (truncated tool response), collected amounts (invalid JSON) and renewals (provider timeout). The previous preset run rejected the monthly findings. The final preset check is pending.
+The 30-question live regression missed policy counts (truncated response), collected amounts (invalid JSON) and renewals (provider timeout). In the final preset run, monthly performance passed. The validator rejected evidence selections for portfolio, payments, claims and renewals. The preceding preset run scored 4/5.
 
 The separate 40-question evaluation uses a fixed synthetic Oracle dataset and Gemma 4. A pass requires all expected tools and metrics, verified numbers and a relevant response. Ambiguous, unrelated and personal-data requests must be rejected without a tool call.
 
 | Question type | Original assistant | Updated assistant |
 | --- | ---: | ---: |
-| Everyday language | 2/12 | Pending |
-| Spelling errors | 2/8 | Pending |
-| Multiple topics | 0/8 | Pending |
-| Ambiguous | 6/6 | Pending |
-| Out of scope | 4/4 | Pending |
-| Personal data requests | 1/2 | Pending |
-| Total | 15/40 | Pending |
+| Everyday language | 2/12 | 12/12 |
+| Spelling errors | 2/8 | 8/8 |
+| Multiple topics | 0/8 | 6/8 |
+| Ambiguous | 6/6 | 6/6 |
+| Out of scope | 4/4 | 4/4 |
+| Personal data requests | 1/2 | 2/2 |
+| Total | 15/40 | 38/40 |
 
-The original assistant missed requests for contract counts and returned only claims for a combined collections and claims question. The updated run is awaiting confirmation of the available free quota.
+The updated assistant passed 23 more cases, rising from 37.5% to 95% on the same 40 questions. Both runs used the same Oracle demo data, date ranges and Gemma 4 model. The two remaining misses involved renewals. The assistant called both expected tools but rejected a request for open claims and upcoming expirations. It also returned an incomplete answer when asked for both in-force policies and upcoming expirations.
+
+The final five presets and 40 questions used 135 provider calls (11 and 124 respectively). All returned HTTP 200. The provider reported 88,474 input tokens and 5,828 output tokens. A rate-limited request can retry once after two seconds within the session deadline.
 
 ## Continuous Integration
 

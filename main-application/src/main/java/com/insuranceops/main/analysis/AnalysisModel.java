@@ -173,6 +173,15 @@ final class AnalysisModel {
                 if (!retryable(failure) || Thread.currentThread().isInterrupted() || !reserveRetry()) {
                     throw new ProviderFailure();
                 }
+                if (rateLimited(failure)) {
+                    if (deadline - System.nanoTime() < Duration.ofSeconds(4).toNanos()) throw new ProviderFailure();
+                    try {
+                        Thread.sleep(2000);
+                    } catch (InterruptedException interrupted) {
+                        Thread.currentThread().interrupt();
+                        throw new ProviderFailure();
+                    }
+                }
                 try {
                     return attempt(prompt);
                 } catch (RuntimeException retryFailed) {
@@ -216,6 +225,10 @@ final class AnalysisModel {
             }
             LOG.debug("Analysis provider timing phase={} call={} httpStatus={} requestBytes={} elapsedMs={} timeoutMs={}",
                     phase, calls, transport.httpStatus, transport.requestBytes, elapsedMillis(startedAt), timeoutMillis);
+            if (response != null && response.getMetadata().getUsage() != null) {
+                var usage = response.getMetadata().getUsage();
+                LOG.debug("Analysis token usage input={} output={}", usage.getPromptTokens(), usage.getCompletionTokens());
+            }
             var result = response == null ? null : response.getResult();
             finish = result == null ? FinishReasonCategory.UNSPECIFIED : result.getMetadata().getFinishReasonCategory();
             toolCalls = result == null ? 0 : result.getOutput().getToolCalls().size();
@@ -275,6 +288,13 @@ final class AnalysisModel {
 
         private static long elapsedMillis(long startedAt) {
             return Duration.ofNanos(System.nanoTime() - startedAt).toMillis();
+        }
+
+        private static boolean rateLimited(Throwable error) {
+            for (Throwable cause = error; cause != null; cause = cause.getCause()) {
+                if (cause instanceof OpenAIServiceException service) return service.statusCode() == 429;
+            }
+            return false;
         }
 
         private static boolean retryable(Throwable error) {
