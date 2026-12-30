@@ -67,7 +67,7 @@ class InsuranceBatchTest {
         long cancelled = policy(false, "TRY", DAY.minusDays(1), "CANCELLED");
         update("UPDATE policy SET coverage_end_on = coverage_end_on + 0.5 WHERE id IN (?, ?)", expired, upcoming);
 
-        assertThat(run("policy-expiration", DAY).getStepExecutions()).hasSize(2);
+        assertThat(run("policy-expiration", DAY).getStepExecutions()).hasSize(3);
         assertThat(status("policy", expired)).isEqualTo("EXPIRED");
         assertThat(status("policy", upcoming)).isEqualTo("ACTIVE");
         assertThat(status("policy", outside)).isEqualTo("ACTIVE");
@@ -79,6 +79,28 @@ class InsuranceBatchTest {
                 .containsExactly(upcoming, outside);
         assertThat(jdbc.sql("SELECT first_detected_on FROM policy_expiration_candidate WHERE policy_id = ?")
                 .param(upcoming).query(LocalDate.class).single()).isEqualTo(DAY);
+    }
+
+    @Test
+    void expiresOnlyOffersOlderThan45IstanbulCalendarDays() throws Exception {
+        long expired = offer("2001-02-14 21:59:59 +00:00", "OFFERED");
+        long valid = offer("2001-02-14 22:00:00 +00:00", "OFFERED");
+        long draft = offer("2001-02-01 00:00:00 +00:00", "DRAFT");
+        long accepted = offer("2001-02-01 00:00:00 +00:00", "ACCEPTED");
+        run("policy-expiration", DAY);
+        assertThat(status("quote", expired)).isEqualTo("EXPIRED");
+        assertThat(status("quote", valid)).isEqualTo("OFFERED");
+        assertThat(status("quote", draft)).isEqualTo("DRAFT");
+        assertThat(status("quote", accepted)).isEqualTo("ACCEPTED");
+        run("policy-expiration", DAY.plusDays(1));
+        assertThat(status("quote", valid)).isEqualTo("EXPIRED");
+    }
+
+    private long offer(String created, String status) {
+        return insert("""
+                INSERT INTO quote (vehicle_id, premium_amount, currency_code, status, created_at)
+                VALUES (?, 100, 'TRY', ?, TO_TIMESTAMP_TZ(?, 'YYYY-MM-DD HH24:MI:SS TZH:TZM'))
+                """, vehicle, status, created);
     }
 
     @Test

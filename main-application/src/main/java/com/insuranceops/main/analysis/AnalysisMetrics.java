@@ -8,11 +8,11 @@ public final class AnalysisMetrics {
     private AnalysisMetrics() {}
 
     public enum Tool {
-        PORTFOLIO("portfolio", "Policies issued, premiums, and policies currently in force from the selected issue dates."),
-        PAYMENTS("payments", "Installments due, receipts collected, and currently collectible arrears for the dates."),
-        CLAIMS("claims", "Claims and amounts by reporting date, including the current open claim count."),
-        RENEWALS("renewals", "Active policies nearing the end of coverage in the selected dates, from today."),
-        MONTHLY("monthly_performance", "Stored Spring Batch snapshots for each complete month by product and currency.");
+        PORTFOLIO("portfolio", "Düzenlenen poliçe sayısı, yazılan prim ve hâlâ yürürlükteki poliçeler. Ürün karşılaştırması."),
+        PAYMENTS("payments", "Vadesi gelen, tahsil edilen ve gecikmiş tahsil edilebilir taksitlerin sayısı ve tutarı."),
+        CLAIMS("claims", "Hasar ihbarları, talep tutarı ve henüz sonuçlanmamış dosyaların sayısı."),
+        RENEWALS("renewals", "Teminatı yakında sona erecek aktif poliçe sayısı. Yenileme planı."),
+        MONTHLY("monthly_performance", "Tam ayların karşılaştırması. Poliçe, prim, vade, tahsilat ve hasar özeti.");
 
         public final String name;
         public final String description;

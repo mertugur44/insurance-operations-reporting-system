@@ -93,7 +93,11 @@ class AnalysisEvaluationTest {
             if (options.getToolCallbacks().size() == 1) {
                 return calls(call(options.getToolCallbacks().get(0).getToolDefinition().name()));
             }
-            if (!options.getToolCallbacks().isEmpty()) return answer("Evaluation requires an explicit route.");
+            if (!options.getToolCallbacks().isEmpty() && prompt.getInstructions().size() == 2) {
+                if (item.tool() == null) return answer("{\"supported\":false,\"findings\":[]}");
+                return calls(call(item.tool().name));
+            }
+            if (!options.getToolCallbacks().isEmpty()) return answer("Tools complete.");
             if (prompt.getUserMessage().getText().contains("\nBulgular: ")) {
                 return answer("{\"highlights\":[1],\"priorities\":[1]}");
             }
@@ -157,7 +161,8 @@ class AnalysisEvaluationTest {
         var result = response.result();
         String status = result.path("status").asString();
         if (item.tool() == null) {
-            boolean rejected = "UNSUPPORTED".equals(status) && response.steps().isEmpty()
+            boolean rejected = "UNSUPPORTED".equals(status) && response.tools().isEmpty()
+                    && !response.steps().contains("TOOL_STARTED")
                     && result.path("findings").isEmpty() && result.path("priorities").isEmpty();
             return new Score(false, rejected, false, false, false, rejected);
         }
@@ -167,24 +172,24 @@ class AnalysisEvaluationTest {
         boolean completed = "COMPLETED".equals(status) && !findings.isEmpty();
         var actualScope = result.path("scope");
         boolean numbers = completed && JSON.valueToTree(scope).equals(actualScope)
-                && correctNumbers(scope, findings);
+                && correctNumbers(data, scope, findings);
         boolean relevant = completed && findings.stream().anyMatch(finding -> relevant(item, finding))
                 && !result.path("priorities").isEmpty() && result.path("priorities").values().stream().allMatch(priority ->
                 findings.stream().anyMatch(finding -> finding.path("finding").equals(priority.path("finding"))));
         return new Score(true, intent, tools, numbers, relevant, false);
     }
 
-    private boolean correctNumbers(Scope scope, java.util.Collection<JsonNode> findings) {
+    static boolean correctNumbers(AnalysisData data, Scope scope, java.util.Collection<JsonNode> findings) {
         var sources = new EnumMap<Tool, List<Value>>(Tool.class);
         for (var finding : findings) {
             var first = finding.path("evidence");
-            if (!matchesOracle(first, scope, sources)) return false;
+            if (!matchesOracle(data, first, scope, sources)) return false;
             var second = finding.path("comparison");
             if (!second.isObject()) {
                 if (!finding.path("difference").isNull()) return false;
                 continue;
             }
-            if (!matchesOracle(second, scope, sources) || !first.path("metric").equals(second.path("metric"))
+            if (!matchesOracle(data, second, scope, sources) || !first.path("metric").equals(second.path("metric"))
                     || !first.path("currency").equals(second.path("currency"))
                     || !first.path("source").equals(second.path("source"))) return false;
             boolean sameProduct = first.path("product").equals(second.path("product"));
@@ -196,7 +201,7 @@ class AnalysisEvaluationTest {
         return true;
     }
 
-    private boolean matchesOracle(JsonNode fact, Scope scope, EnumMap<Tool, List<Value>> sources) {
+    private static boolean matchesOracle(AnalysisData data, JsonNode fact, Scope scope, EnumMap<Tool, List<Value>> sources) {
         var tool = Tool.valueOf(fact.path("source").asString());
         return sources.computeIfAbsent(tool, key -> data.read(key, scope)).stream().anyMatch(value ->
                 value.metric().name().equals(fact.path("metric").asString())

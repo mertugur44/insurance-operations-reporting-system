@@ -132,6 +132,21 @@ class InsuranceWorkflowTest {
     }
 
     @Test
+    void rejectsExpiredOffersEvenBeforeTheNightlyJob() throws Exception {
+        long customer = create("/api/customers", "{\"fullName\":\"Offer validity test\"}");
+        long expired = createQuote(customer, "vehicle");
+        jdbc.update("UPDATE quote SET created_at = SYSTIMESTAMP - INTERVAL '46' DAY WHERE id = ?", expired);
+        mvc.perform(post("/api/quotes/{id}/accept", expired).contentType(MediaType.APPLICATION_JSON).content(COVERAGE))
+                .andExpect(status().isConflict());
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM policy WHERE quote_id = ?", Integer.class, expired))
+                .isZero();
+        long valid = createQuote(customer, "vehicle");
+        jdbc.update("UPDATE quote SET created_at = SYSTIMESTAMP - INTERVAL '45' DAY WHERE id = ?", valid);
+        mvc.perform(post("/api/quotes/{id}/accept", valid).contentType(MediaType.APPLICATION_JSON).content(COVERAGE))
+                .andExpect(status().isCreated());
+    }
+
+    @Test
     void rejectsInvalidTransitionsAndPreservesTheIssuedPolicy() throws Exception {
         long customer = create("/api/customers", "{\"fullName\":\"Transition Test Customer\"}");
         long quote = createQuote(customer, "vehicle");

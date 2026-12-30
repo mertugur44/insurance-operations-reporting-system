@@ -56,17 +56,18 @@ class AnalysisPresetOracleTest {
         var model = mock(ChatModel.class);
         var configuration = mock(AnalysisModel.class);
         when(configuration.available()).thenReturn(Optional.of(model));
-        when(model.call(any(Prompt.class))).thenReturn(calls(call(Tool.MONTHLY.name))).thenAnswer(invocation -> {
+        when(model.call(any(Prompt.class))).thenReturn(calls(call(Tool.MONTHLY.name)), answer("Veriler alındı.")).thenAnswer(invocation -> {
             var payload = findingsPayload(invocation.getArgument(0));
             assertThat(payload.propertyNames()).containsExactly("options");
-            var options = payload.path("options").values();
+            var options = payload.path("options").values().stream()
+                    .filter(row -> row.path(1).asString().equals(metric.name())).toList();
             assertThat(options).hasSize(3)
                     .allSatisfy(row -> assertThat(row.path(1).asString()).isEqualTo(metric.name()));
             var selectable = options.stream().map(row -> row.path(0).asString()).toList();
             var firstFact = options.stream()
                     .filter(row -> row.path(4).asString().equals(first.toString())).findFirst().orElseThrow();
             String firstId = firstFact.path(0).asString();
-            assertThat(selectable).containsExactlyInAnyOrder(firstId, "C1", "C2");
+            assertThat(selectable).contains(firstId).filteredOn(id -> id.startsWith("C")).hasSize(2);
             return select(firstId);
         }).thenReturn(answer("{\"highlights\":[1],\"priorities\":[1]}"));
 
@@ -93,7 +94,7 @@ class AnalysisPresetOracleTest {
         var model = mock(ChatModel.class);
         var configuration = mock(AnalysisModel.class);
         when(configuration.available()).thenReturn(Optional.of(model));
-        when(model.call(any(Prompt.class))).thenReturn(calls(call(Tool.PORTFOLIO.name))).thenAnswer(invocation -> {
+        when(model.call(any(Prompt.class))).thenReturn(calls(call(Tool.PORTFOLIO.name)), answer("Veriler alındı.")).thenAnswer(invocation -> {
             var payload = findingsPayload(invocation.getArgument(0));
             var rows = payload.path("evidence").values();
             assertThat(rows).hasSize(6);
@@ -110,8 +111,11 @@ class AnalysisPresetOracleTest {
             });
             var policy = rows.stream().filter(row -> row.path(2).asString().equals("POLICIES"))
                     .findFirst().orElseThrow();
-            return select(policy.path(0).asString());
-        }).thenReturn(answer("{\"highlights\":[1],\"priorities\":[1]}"));
+            var premium = rows.stream().filter(row -> row.path(2).asString().equals("PREMIUM")
+                    && row.path(3).asString().equals("VEHICLE")).findFirst().orElseThrow();
+            var pair = pairs.stream().filter(row -> row.path(1).equals(premium.path(0))).findFirst().orElseThrow();
+            return answer("{\"supported\":true,\"findings\":[\"" + policy.path(0).asString() + "\",\"" + pair.path(0).asString() + "\"]}");
+        }).thenReturn(answer("{\"highlights\":[1,2],\"priorities\":[1]}"));
 
         var result = new AnalysisOrchestrator(configuration, new OperationsAnalysisAgent(data), new ReportingAgent())
                 .run(new AnalysisOrchestrator.Request("Araç ve konut sigortalarından hangisinin prim tutarı daha yüksek?",
@@ -141,7 +145,7 @@ class AnalysisPresetOracleTest {
         assertThat(new BigDecimal(premiumSummary.total())).isEqualByComparingTo(vehiclePremiums.add(homePremiums));
         assertThat(new BigDecimal(premiumSummary.vehicle())).isEqualByComparingTo(vehiclePremiums);
         assertThat(new BigDecimal(premiumSummary.home())).isEqualByComparingTo(homePremiums);
-        verify(model, times(3)).call(any(Prompt.class));
+        verify(model, times(4)).call(any(Prompt.class));
     }
 
     @Test

@@ -295,6 +295,7 @@ export function workflow(action, resource, row, done) {
             dialog.close();
             done(typeof spec.success === 'function' ? spec.success(result) : spec.success);
         } catch (error) {
+            if (action === 'batch') row.refreshHistory?.();
             problem.textContent = error.message;
             problem.hidden = false;
         } finally {

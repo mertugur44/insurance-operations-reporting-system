@@ -170,11 +170,11 @@ class AnalysisProviderTest {
             });
             assertThat(requests.get(0).path("tools").values()).hasSize(5).allSatisfy(tool -> {
                 var parameters = tool.path("function").path("parameters");
-                assertThat(parameters.path("properties").propertyNames()).containsExactlyInAnyOrder("from", "to", "product", "asOf");
+                assertThat(parameters.path("properties").propertyNames()).isEmpty();
                 assertThat(parameters.path("additionalProperties").asBoolean(true)).isFalse();
             });
             assertThat(requests.get(0).path("parallel_tool_calls").asBoolean(true)).isFalse();
-            assertThat(requests.get(0).path("tool_choice").asString()).isEqualTo("required");
+            assertThat(requests.get(0).path("tool_choice").asString()).isEqualTo("auto");
             assertThat(requests.get(1).path("tool_choice").asString()).isEqualTo("auto");
             assertThat(requests.get(1).path("tools").values()).hasSize(4).noneSatisfy(tool ->
                     assertThat(tool.path("function").path("name").asString()).isEqualTo("portfolio"));
@@ -201,7 +201,10 @@ class AnalysisProviderTest {
     private static String portfolioCallWithScope(JsonNode request) {
         var content = request.path("messages").path(1).path("content");
         String prompt = content.isString() ? content.asString() : content.path(0).path("text").asString();
-        var scope = AnalysisModel.JSON.readTree(prompt.substring(prompt.lastIndexOf('\n') + 1));
+        var scope = prompt.contains("\n") ? AnalysisModel.JSON.readTree(prompt.substring(prompt.lastIndexOf('\n') + 1))
+                : AnalysisModel.JSON.readTree("""
+                        {"from":"2026-11-01","to":"2026-11-30","product":"VEHICLE","asOf":"%s"}
+                        """.formatted(java.time.LocalDate.now(java.time.ZoneId.of("Europe/Istanbul"))));
         // The live diagnostic showed 86 characters and four string fields.
         String arguments = ("{\"from\": \"%s\", \"product\": \"%s\", \"to\": \"%s\", \"asOf\": \"%s\"}")
                 .formatted(scope.path("from").asString(), scope.path("product").asString(),

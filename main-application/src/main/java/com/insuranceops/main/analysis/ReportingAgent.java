@@ -27,7 +27,7 @@ final class ReportingAgent {
             Örnek: {"highlights":[1,2],"priorities":[3]}
             """;
 
-    Result report(Session session, String concepts, Scope scope, List<Observation> observations, Integer requiredFinding,
+    Result report(Session session, String question, Scope scope, List<Observation> observations, Integer requiredFinding,
                   List<PortfolioMetric> portfolioMetrics) {
         var choices = new ArrayList<Advice>();
         var rows = new ArrayList<List<Object>>();
@@ -48,7 +48,7 @@ final class ReportingAgent {
             offered.add(List.of(index + 1, choice.finding(), choice.action()));
         }
         var response = session.call(Phase.REPORT, new Prompt(List.of(new SystemMessage(INSTRUCTIONS),
-                new UserMessage(concepts + "\nBulgular: " + JSON.writeValueAsString(rows)
+                new UserMessage(question + "\nBulgular: " + JSON.writeValueAsString(rows)
                         + "\nÖneriler: " + JSON.writeValueAsString(offered))), session.jsonOptions()));
         var decision = parse(response, ReportDecision.class);
         if (decision.highlights() == null || decision.highlights().isEmpty() ||
@@ -73,6 +73,10 @@ final class ReportingAgent {
             priorities.add(choice.action().priority(number, observations.get(choice.finding() - 1)));
         }
         if (requiredFinding != null) included.add(requiredFinding);
+        // Ranking must not drop a topic that the analyst already validated.
+        if (observations.stream().map(item -> item.evidence().source()).distinct().count() > 1) {
+            observations.forEach(item -> included.add(item.finding()));
+        }
         var findings = included.stream().map(number -> observations.get(number - 1)).toList();
         return new Result(Status.COMPLETED, scope, findings, List.copyOf(priorities), portfolioMetrics);
     }

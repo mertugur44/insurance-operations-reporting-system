@@ -87,8 +87,10 @@ class InsuranceRepository {
     }
 
     boolean acceptOfferedQuote(long id) {
-        return jdbc.sql("UPDATE quote SET status = 'ACCEPTED' WHERE id = :id AND status = 'OFFERED'")
-                .param("id", id).update() == 1;
+        return jdbc.sql("""
+                UPDATE quote SET status = 'ACCEPTED'
+                WHERE id = :id AND status = 'OFFERED' AND created_at >= :cutoff
+                """).param("id", id).param("cutoff", QuoteValidity.todayCutoff()).update() == 1;
     }
 
     Optional<Policy> findPolicy(long id) {
