@@ -391,6 +391,36 @@ class AnalysisOrchestratorTest {
     }
 
     @Test
+    void keepsEveryValidatedTopicWhenTheReporterHighlightsOnlyOne() {
+        enable();
+        when(data.read(eq(Tool.PAYMENTS), any())).thenReturn(List.of(
+                new Value(Metric.PAID, Product.HOME, "TRY", FROM, TO, BigDecimal.TEN),
+                new Value(Metric.DUE, Product.HOME, "TRY", FROM, TO, BigDecimal.ONE)));
+        when(data.read(eq(Tool.CLAIMS), any())).thenReturn(List.of(
+                new Value(Metric.CLAIMS, Product.HOME, "TRY", FROM, TO, BigDecimal.ONE)));
+        when(chat.call(any(Prompt.class))).thenReturn(calls(call("payments"), call("claims")), answer("Tamam"),
+                answer("{\"supported\":true,\"findings\":[\"F1\"]}"),
+                answer("{\"highlights\":[1],\"priorities\":[1]}"));
+        var result = run("Tahsilat ve bildirilen hasarları incele.");
+        assertThat(result.status()).isEqualTo(Status.COMPLETED);
+        assertThat(result.findings()).extracting(item -> item.evidence().metric())
+                .containsExactly(Metric.PAID, Metric.CLAIMS);
+    }
+
+    @Test
+    void retriesAnInvalidPresetIdOnlyOnceAndStillRejectsInventedEvidence() {
+        enable();
+        when(data.read(eq(Tool.PORTFOLIO), any())).thenReturn(List.of(premium(Product.HOME, "TRY", "10")));
+        when(chat.call(any(Prompt.class))).thenReturn(calls(call("portfolio")),
+                answer("{\"supported\":true,\"findings\":[\"F99\"]}"),
+                answer("{\"supported\":true,\"findings\":[\"F98\"]}"));
+        assertThat(run("Portföyümüzdeki poliçeleri ve primleri ürün bazında karşılaştır.").status())
+                .isEqualTo(Status.INVALID_RESPONSE);
+        verify(chat, times(3)).call(any(Prompt.class));
+        verify(data).read(eq(Tool.PORTFOLIO), any());
+    }
+
+    @Test
     void rejectsUnverifiableIdsExtraFieldsAndCrossCurrencyComparisons() {
         enable();
         when(data.read(eq(Tool.PORTFOLIO), any())).thenReturn(List.of(

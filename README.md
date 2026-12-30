@@ -223,34 +223,38 @@ The local test suite covers the SOAP contract, PL/SQL premiums, policy issuance,
 
 | Check | Result |
 | --- | --- |
-| Maven verification | 134 passed, 3 opt-in checks skipped, 0 failures |
+| Maven verification | 136 passed, 3 opt-in checks skipped, 0 failures |
 | SOAP integration | 7/7 |
 | Batch, workflow and workspace checks | 24/24 |
 | Access and audit checks | 7/7 |
 | Browser login, permissions and logout | 3/3 roles |
 | Scripted assistant evaluation | 30/30 |
-| Live regression | 27/30 on the Phase 1 build |
-| Live presets | 4/5 on the preceding build |
+| Live regression | 27/30 in the earlier development run |
+| Live presets | 5/5 on 30 December 2026 |
 
 ### Assistant evaluation
 
 The [30-question regression set](scripts/analysis-evaluation.json) is used during development. Its scripted model returns the expected tool and selects evidence from Oracle, exercising the integration and validation paths. Earlier live runs recorded 30/30 and 5/5 presets.
 
-The latest live run failed on policy counts (truncated tool response), collected amounts (invalid JSON) and renewals (provider timeout). The previous preset run rejected the monthly findings. The final preset check is pending.
+The 30-question live regression missed policy counts (truncated response), collected amounts (invalid JSON) and renewals (provider timeout). The preset run improved from 1/5 to 5/5 after limiting the evidence selection to one ID and allowing a single correction. An intermediate run scored 4/5 after a provider timeout.
 
 The separate 40-question evaluation uses a fixed synthetic Oracle dataset and Gemma 4. A pass requires all expected tools and metrics, verified numbers and a relevant response. Ambiguous, unrelated and personal-data requests must be rejected without a tool call.
 
 | Question type | Original assistant | Updated assistant |
 | --- | ---: | ---: |
-| Everyday language | 2/12 | Pending |
-| Spelling errors | 2/8 | Pending |
-| Multiple topics | 0/8 | Pending |
-| Ambiguous | 6/6 | Pending |
-| Out of scope | 4/4 | Pending |
-| Personal data requests | 1/2 | Pending |
-| Total | 15/40 | Pending |
+| Everyday language | 2/12 | 12/12 |
+| Spelling errors | 2/8 | 8/8 |
+| Multiple topics | 0/8 | 6/8 |
+| Ambiguous | 6/6 | 6/6 |
+| Out of scope | 4/4 | 4/4 |
+| Personal data requests | 1/2 | 2/2 |
+| Total | 15/40 | 38/40 |
 
-The original assistant missed requests for contract counts and returned only claims for a combined collections and claims question. The updated run is awaiting confirmation of the available free quota.
+The updated assistant passed 23 more cases, rising from 37.5% to 95%. Both runs used the same Oracle demo data, date ranges and Gemma 4 model. The original two misses involving renewals passed after the analyst began selecting a metric per tool and the reporter retained every validated topic.
+
+The full regression still scored 38/40. The model returned invalid finding selections for two different questions combining payments with claims, one of which also requested policy counts. The validator rejected both responses. Other development runs scored 36, 36, 37 and 36 out of 40. Results vary across live calls.
+
+The five-preset run used 15 calls. The selected 40-question regression used 125 calls, all HTTP 200, with 72,996 input and 1,937 output tokens. A session allows one retry, including a two-second delay for HTTP 429.
 
 ## Continuous Integration
 

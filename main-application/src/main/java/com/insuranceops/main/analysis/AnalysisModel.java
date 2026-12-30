@@ -170,8 +170,22 @@ final class AnalysisModel {
             try {
                 return attempt(prompt);
             } catch (RuntimeException failure) {
-                if (!retryable(failure) || Thread.currentThread().isInterrupted() || !reserveRetry()) {
+                boolean timedOutSelection = currentPhase == Phase.TOOL_SELECTION
+                        && prompt.getOptions() instanceof OpenAiChatOptions options
+                        && (options.getTimeout() == null || options.getTimeout().compareTo(currentPhase.timeout) >= 0)
+                        && deadline - System.nanoTime() >= Duration.ofSeconds(35).toNanos()
+                        && selectionTimedOut(failure);
+                if ((!timedOutSelection && !retryable(failure)) || Thread.currentThread().isInterrupted() || !reserveRetry()) {
                     throw new ProviderFailure();
+                }
+                if (rateLimited(failure)) {
+                    if (deadline - System.nanoTime() < Duration.ofSeconds(4).toNanos()) throw new ProviderFailure();
+                    try {
+                        Thread.sleep(2000);
+                    } catch (InterruptedException interrupted) {
+                        Thread.currentThread().interrupt();
+                        throw new ProviderFailure();
+                    }
                 }
                 try {
                     return attempt(prompt);
@@ -216,6 +230,10 @@ final class AnalysisModel {
             }
             LOG.debug("Analysis provider timing phase={} call={} httpStatus={} requestBytes={} elapsedMs={} timeoutMs={}",
                     phase, calls, transport.httpStatus, transport.requestBytes, elapsedMillis(startedAt), timeoutMillis);
+            if (response != null && response.getMetadata().getUsage() != null) {
+                var usage = response.getMetadata().getUsage();
+                LOG.debug("Analysis token usage input={} output={}", usage.getPromptTokens(), usage.getCompletionTokens());
+            }
             var result = response == null ? null : response.getResult();
             finish = result == null ? FinishReasonCategory.UNSPECIFIED : result.getMetadata().getFinishReasonCategory();
             toolCalls = result == null ? 0 : result.getOutput().getToolCalls().size();
@@ -275,6 +293,21 @@ final class AnalysisModel {
 
         private static long elapsedMillis(long startedAt) {
             return Duration.ofNanos(System.nanoTime() - startedAt).toMillis();
+        }
+
+        private static boolean selectionTimedOut(Throwable error) {
+            for (Throwable cause = error; cause != null; cause = cause.getCause()) {
+                if (cause instanceof SocketTimeoutException || cause instanceof HttpTimeoutException
+                        || cause instanceof InterruptedIOException && "timeout".equals(cause.getMessage())) return true;
+            }
+            return false;
+        }
+
+        private static boolean rateLimited(Throwable error) {
+            for (Throwable cause = error; cause != null; cause = cause.getCause()) {
+                if (cause instanceof OpenAIServiceException service) return service.statusCode() == 429;
+            }
+            return false;
         }
 
         private static boolean retryable(Throwable error) {
