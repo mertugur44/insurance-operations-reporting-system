@@ -52,7 +52,8 @@ final class OperationsAnalysisAgent {
             Poliçe adedi, aktif poliçeler, yazılan prim ve ürünler arası kıyas için portfolio kullan.
             Aylar arası karşılaştırmada monthly_performance kullan.
             Taksit veya gerçekleşen tahsilat için payments, hasar ve ihbarlar için claims, yaklaşan bitişler için renewals kullan.
-            Birden fazla konu sorulmuşsa her konu için ilgili aracı çağır. Yeterli veri varsa dur.
+            Birden fazla konu sorulmuşsa her konu için ilgili aracı çağır.
+            Araç sonuçları yeterliyse yalnızca TAMAM yaz. Verileri özetleme veya tekrar etme.
             Çağrı argümanı daima {} olmalı. Seçilen tarih ve ürünü sunucu uygular.
             """;
     private static final String PRESET_INSTRUCTIONS = """
@@ -72,13 +73,16 @@ final class OperationsAnalysisAgent {
             Konu desteklenmiyorsa {"supported":false,"findings":[]}
             """;
     private static final String PRESET_FINDINGS = """
-            En önemli bir ila üç bulguyu seç. Karşılaştırma için yalnızca karşılaştırma listesinden bir C kimliği seç.
-            Tüm satırları listeleme. Bir göstergenin aynı dönemini tekrarlama.
+            Bu hazır rapor için en önemli tek bulguyu seç. Her satırın ilk alanı seçim kimliğidir.
             Kanıt satırı: kimlik, kaynak, gösterge, ürün, para birimi, başlangıç, bitiş, değer.
-            Karşılaştırma satırı: kimlik, ilk kanıt, ikinci kanıt. Yalnızca verilen kimlikleri kullan.
-            Karşılaştırma listesi boşsa yalnızca kanıt kimliklerini kullan.
-            Her bulgunun ilk kanıtı farklı olsun. Yalnızca JSON döndür: {"supported":true,"findings":["F1"]}
-            Konu desteklenmiyorsa {"supported":false,"findings":[]}
+            Karşılaştırma satırı: kimlik, ilk kanıt, ikinci kanıt. Yalnızca ilk alanı kopyala.
+            Tek bir kimlik içeren JSON döndür. Örnek: {"supported":true,"findings":["F1"]}
+            Sayı, açıklama veya ek alan yazma.
+            """;
+    private static final String MULTI_FINDINGS = """
+            Bu araçtaki seçenekler arasından sorunun ilgili kısmına uyan tek göstergeyi seç.
+            Satır sırası: kimlik, gösterge, açıklama. Adet ve tutar farklı göstergelerdir.
+            İlk alandaki kimliği aynen kopyala. Yalnızca JSON döndür: {"supported":true,"findings":["F1"]}
             """;
     private final AnalysisData data;
 
@@ -105,9 +109,16 @@ final class OperationsAnalysisAgent {
             var response = session.call(Phase.TOOL_SELECTION, prompt);
             validateReply(response);
             if (!response.hasToolCalls()) {
-                if (executed.isEmpty() && preset == null && !response.hasFinishReasonCategory(FinishReasonCategory.TOOL_CALL)
-                        && unsupported(response)) {
-                    return new Findings(Status.UNSUPPORTED, List.of(), null, List.of());
+                if (executed.isEmpty() && preset == null && !response.hasFinishReasonCategory(FinishReasonCategory.TOOL_CALL)) {
+                    try {
+                        if (unsupported(response)) return new Findings(Status.UNSUPPORTED, List.of(), null, List.of());
+                    } catch (InvalidOutput invalid) {
+                        if (!session.reserveRetry()) throw invalid;
+                        prompt = new Prompt(List.of(new SystemMessage(instructions +
+                                " Geçerli bir işlev çağrısı veya yalnızca belirtilen ret JSON'u döndür."),
+                                new UserMessage(question)), options);
+                        continue;
+                    }
                 }
                 if (executed.isEmpty() || response.hasFinishReasonCategory(FinishReasonCategory.TOOL_CALL)) {
                     throw new InvalidOutput(Problem.MISSING_NATIVE_TOOL_CALL);
@@ -153,6 +164,7 @@ final class OperationsAnalysisAgent {
             }
         }
         if (evidence.isEmpty()) return new Findings(Status.NO_DATA, List.of(), null, List.of());
+        if (executed.size() > 1) return selectAcrossTools(session, request, scope, evidence, executed, progress);
         boolean monthly = preset == null && executed.equals(Set.of(Tool.MONTHLY));
         var comparisons = comparisons(evidence.values());
         var required = preset == Tool.PORTFOLIO ? portfolioComparison(comparisons.values()) : null;
@@ -200,6 +212,13 @@ final class OperationsAnalysisAgent {
         var synthesis = new Prompt(List.of(new SystemMessage(instructionsForFindings),
                 new UserMessage(request + "\n" + JSON.writeValueAsString(payload))), session.jsonOptions());
         var decision = parse(session.call(Phase.FINDINGS, synthesis), AnalystDecision.class);
+        if (preset != null && invalidPresetSelection(decision, evidence, comparisons) && session.reserveRetry()) {
+            var retry = new Prompt(List.of(new SystemMessage(PRESET_FINDINGS),
+                    new UserMessage("Bir kimlik seç. Geçerli seçenekler: " + JSON.writeValueAsString(evidence.values()
+                            .stream().map(fact -> List.of(fact.id(), fact.metric(), fact.product())).toList()))),
+                    session.jsonOptions());
+            decision = parse(session.call(Phase.FINDINGS, retry), AnalystDecision.class);
+        }
         if (monthly && decision.findings() != null && !decision.findings().isEmpty() && decision.findings().get(0) != null) {
             var first = decision.findings().get(0);
             var selected = comparisons.containsKey(first) ? comparisons.get(first).first() : evidence.get(first);
@@ -210,6 +229,60 @@ final class OperationsAnalysisAgent {
             }
         }
         return validate(decision, evidence, comparisons, selectable, required, scope);
+    }
+
+    private static boolean invalidPresetSelection(AnalystDecision decision, Map<String, Evidence> evidence,
+                                                  Map<String, Comparison> comparisons) {
+        if (!Boolean.TRUE.equals(decision.supported()) || decision.findings() == null) return false;
+        var ids = new HashSet<String>();
+        for (var id : decision.findings()) {
+            if (id == null) return false;
+            var pair = comparisons.get(id);
+            if (pair == null && !evidence.containsKey(id)) return true;
+            if (!ids.add(pair == null ? id : pair.first().id())) return true;
+        }
+        return false;
+    }
+
+    private static Findings selectAcrossTools(Session session, String request, Scope scope,
+                                              Map<String, Evidence> evidence, Set<Tool> executed,
+                                              Consumer<Step> progress) {
+        var groups = new LinkedHashMap<Tool, Map<Metric, Evidence>>();
+        for (var fact : evidence.values()) {
+            groups.computeIfAbsent(fact.source(), ignored -> new LinkedHashMap<>()).putIfAbsent(fact.metric(), fact);
+        }
+        if (!groups.keySet().equals(executed)) return new Findings(Status.NO_DATA, List.of(), null, List.of());
+        progress.accept(new Step(Stage.FINDINGS_STARTED, null));
+        var ids = new ArrayList<String>();
+        for (var group : groups.entrySet()) {
+            var choices = group.getValue().values();
+            if (choices.size() == 1) {
+                ids.add(choices.iterator().next().id());
+                continue;
+            }
+            var menu = choices.stream().map(fact -> List.of(fact.id(), fact.metric(), fact.label())).toList();
+            var prompt = new Prompt(List.of(new SystemMessage(MULTI_FINDINGS),
+                    new UserMessage(request + "\n" + group.getKey().description + "\n" + JSON.writeValueAsString(menu))),
+                    session.jsonOptions());
+            var allowed = choices.stream().map(Evidence::id).collect(Collectors.toSet());
+            try {
+                ids.add(selectOne(session, prompt, allowed));
+            } catch (InvalidOutput invalid) {
+                if (!session.reserveRetry()) throw invalid;
+                ids.add(selectOne(session, prompt, allowed));
+            }
+        }
+        return validate(new AnalystDecision(true, ids), evidence, Map.of(), evidence.keySet(), null, scope);
+    }
+
+    private static String selectOne(Session session, Prompt prompt, Set<String> allowed) {
+        var decision = parse(session.call(Phase.FINDINGS, prompt), AnalystDecision.class);
+        if (!Boolean.TRUE.equals(decision.supported()) || decision.findings() == null || decision.findings().size() != 1) {
+            throw new InvalidOutput(Problem.INVALID_FINDING_STRUCTURE);
+        }
+        String id = decision.findings().get(0);
+        if (id == null || !allowed.contains(id)) throw new InvalidOutput(Problem.INVALID_EVIDENCE);
+        return id;
     }
 
     private static boolean unsupported(ChatResponse response) {

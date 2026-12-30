@@ -73,6 +73,10 @@ final class ReportingAgent {
             priorities.add(choice.action().priority(number, observations.get(choice.finding() - 1)));
         }
         if (requiredFinding != null) included.add(requiredFinding);
+        // Ranking must not drop a topic that the analyst already validated.
+        if (observations.stream().map(item -> item.evidence().source()).distinct().count() > 1) {
+            observations.forEach(item -> included.add(item.finding()));
+        }
         var findings = included.stream().map(number -> observations.get(number - 1)).toList();
         return new Result(Status.COMPLETED, scope, findings, List.copyOf(priorities), portfolioMetrics);
     }

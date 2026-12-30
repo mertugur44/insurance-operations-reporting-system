@@ -220,18 +220,18 @@ The local test suite covers the SOAP contract, PL/SQL premiums, policy issuance,
 
 | Check | Result |
 | --- | --- |
-| Maven verification | 122 passed, 3 opt-in checks skipped, 0 failures |
+| Maven verification | 124 passed, 3 opt-in checks skipped, 0 failures |
 | SOAP integration | 7/7 |
 | Batch, workflow and workspace checks | 19/19 |
 | Scripted assistant evaluation | 30/30 |
 | Live regression | 27/30 in the earlier development run |
-| Live presets | 1/5 on 30 December 2026 |
+| Live presets | 5/5 on 30 December 2026 |
 
 ### Assistant evaluation
 
 The [30-question regression set](scripts/analysis-evaluation.json) is used during development. Its scripted model returns the expected tool and selects evidence from Oracle, exercising the integration and validation paths. Earlier live runs recorded 30/30 and 5/5 presets.
 
-The 30-question live regression missed policy counts (truncated response), collected amounts (invalid JSON) and renewals (provider timeout). In the final preset run, monthly performance passed. The validator rejected evidence selections for portfolio, payments, claims and renewals. The preceding preset run scored 4/5.
+The 30-question live regression missed policy counts (truncated response), collected amounts (invalid JSON) and renewals (provider timeout). The preset run improved from 1/5 to 5/5 after limiting the evidence selection to one ID and allowing a single correction. An intermediate run scored 4/5 after a provider timeout.
 
 The separate 40-question evaluation uses a fixed synthetic Oracle dataset and Gemma 4. A pass requires all expected tools and metrics, verified numbers and a relevant response. Ambiguous, unrelated and personal-data requests must be rejected without a tool call.
 
@@ -245,9 +245,11 @@ The separate 40-question evaluation uses a fixed synthetic Oracle dataset and Ge
 | Personal data requests | 1/2 | 2/2 |
 | Total | 15/40 | 38/40 |
 
-The updated assistant passed 23 more cases, rising from 37.5% to 95% on the same 40 questions. Both runs used the same Oracle demo data, date ranges and Gemma 4 model. The two remaining misses involved renewals. The assistant called both expected tools but rejected a request for open claims and upcoming expirations. It also returned an incomplete answer when asked for both in-force policies and upcoming expirations.
+The updated assistant passed 23 more cases, rising from 37.5% to 95%. Both runs used the same Oracle demo data, date ranges and Gemma 4 model. The original two misses involving renewals passed after the analyst began selecting a metric per tool and the reporter retained every validated topic.
 
-The final five presets and 40 questions used 135 provider calls (11 and 124 respectively). All returned HTTP 200. The provider reported 88,474 input tokens and 5,828 output tokens. A rate-limited request can retry once after two seconds within the session deadline.
+The full regression still scored 38/40. The model returned invalid finding selections for two different questions combining payments with claims, one of which also requested policy counts. The validator rejected both responses. Other development runs scored 36, 36, 37 and 36 out of 40. Results vary across live calls.
+
+The five-preset run used 15 calls. The selected 40-question regression used 125 calls, all HTTP 200, with 72,996 input and 1,937 output tokens. A session allows one retry, including a two-second delay for HTTP 429.
 
 ## Continuous Integration
 

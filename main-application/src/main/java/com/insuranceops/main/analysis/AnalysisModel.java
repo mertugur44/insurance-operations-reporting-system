@@ -170,7 +170,12 @@ final class AnalysisModel {
             try {
                 return attempt(prompt);
             } catch (RuntimeException failure) {
-                if (!retryable(failure) || Thread.currentThread().isInterrupted() || !reserveRetry()) {
+                boolean timedOutSelection = currentPhase == Phase.TOOL_SELECTION
+                        && prompt.getOptions() instanceof OpenAiChatOptions options
+                        && (options.getTimeout() == null || options.getTimeout().compareTo(currentPhase.timeout) >= 0)
+                        && deadline - System.nanoTime() >= Duration.ofSeconds(35).toNanos()
+                        && selectionTimedOut(failure);
+                if ((!timedOutSelection && !retryable(failure)) || Thread.currentThread().isInterrupted() || !reserveRetry()) {
                     throw new ProviderFailure();
                 }
                 if (rateLimited(failure)) {
@@ -288,6 +293,14 @@ final class AnalysisModel {
 
         private static long elapsedMillis(long startedAt) {
             return Duration.ofNanos(System.nanoTime() - startedAt).toMillis();
+        }
+
+        private static boolean selectionTimedOut(Throwable error) {
+            for (Throwable cause = error; cause != null; cause = cause.getCause()) {
+                if (cause instanceof SocketTimeoutException || cause instanceof HttpTimeoutException
+                        || cause instanceof InterruptedIOException && "timeout".equals(cause.getMessage())) return true;
+            }
+            return false;
         }
 
         private static boolean rateLimited(Throwable error) {
