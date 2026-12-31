@@ -226,5 +226,6 @@ docker compose down
 ```
 
 ---
+## Author
 
-Developed by [Mert Uğur](https://github.com/mertugur44).
+**Mert Uğur** — Software Engineer
