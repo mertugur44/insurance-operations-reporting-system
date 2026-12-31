@@ -196,6 +196,8 @@ Sign in as an administrator to access Swagger UI.
 
 ### Optional: Enable AI Analysis
 
+AI analysis requires a Cloudflare Workers AI account and valid API credentials.
+
 Copy `analysis.env.example` to `analysis.env` and configure the following environment variables:
 
 | Variable | Description |
@@ -205,7 +207,32 @@ Copy `analysis.env.example` to `analysis.env` and configure the following enviro
 | `CLOUDFLARE_API_TOKEN` | Workers AI access token. |
 | `CLOUDFLARE_AI_MODEL` | AI model configuration. |
 
-Restart the application after configuration. Keep API credentials in the local environment file and do not commit them to Git.
+#### Docker Compose
+
+Docker Compose does not automatically load `analysis.env` into the application container. Create a local `compose.ai.yaml` override file:
+
+```yaml
+services:
+  app:
+    env_file:
+      - analysis.env
+```
+
+Recreate the application container with the override:
+
+```bash
+docker compose -f compose.yaml -f compose.ai.yaml up -d --force-recreate app
+```
+
+#### Windows Startup Scripts
+
+When using the Windows startup scripts, `analysis.env` is loaded automatically. Restart the application after updating the configuration:
+
+```powershell
+.\Restart.ps1
+```
+
+Keep API credentials in the local environment file. Do not commit `analysis.env` or local configuration overrides to Git.
 
 ### Windows Startup
 
@@ -226,6 +253,7 @@ docker compose down
 ```
 
 ---
+
 ## Author
 
-**Mert Uğur** — Software Engineer
+Mert Uğur
